@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>赛道计时</title>
+<style>
+/* The big screen is drawn on a fixed 1920 x 1080 stage and scaled to fit,
+   so it looks the same on every 16:9 TV. */
+@font-face { font-family: "RC Num"; font-style: italic; font-weight: 800; src: url(/static/fonts/BarlowCondensed-ExtraBoldItalic.woff2) format("woff2"); }
+@font-face { font-family: "RC Num"; font-style: italic; font-weight: 600; src: url(/static/fonts/BarlowCondensed-SemiBoldItalic.woff2) format("woff2"); }
+
+:root {
+  --bg: #05070b;
+  --panel: #0e1218;
+  --panel-2: #131922;
+  --line: #222a36;
+  --text: #f4f6fa;
+  --dim: #8b95a7;
+  --faint: #4a5466;
+  --red: #e10600;
+  --green: #1fd65f;
+  --purple: #a855f7;
+  --yellow: #ffd400;
+  --amber: #ff9f1a;
+  --num: "RC Num", "Barlow Condensed", "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", sans-serif;
+  --cjk: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; background: #000; overflow: hidden; }
+body { color: var(--text); font-family: var(--cjk); -webkit-font-smoothing: antialiased; }
+.n { font-family: var(--num); font-style: italic; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.en { font-family: var(--num); font-style: italic; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+
+#stage {
+  position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px;
+  transform-origin: center center; overflow: hidden;
+  background:
+    radial-gradient(1200px 600px at 75% -10%, rgba(225, 6, 0, 0.10), transparent 60%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,0.018) 0 2px, transparent 2px 9px),
+    var(--bg);
+}
+
+/* ---- header ---- */
+.hud { position: absolute; left: 0; right: 0; top: 0; height: 118px; display: flex; align-items: stretch; }
+.brand {
+  display: flex; align-items: center; gap: 26px; padding: 0 70px 0 48px;
+  background: linear-gradient(90deg, var(--red), #b00500);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 46px) 100%, 0 100%);
+}
+.brand .tk { font-size: 54px; font-weight: 900; letter-spacing: 0.06em; font-style: italic; white-space: nowrap; }
+.brand .sub { display: flex; flex-direction: column; gap: 2px; }
+.brand .kind { font-size: 30px; font-weight: 800; font-style: italic; white-space: nowrap; }
+.brand .kind-en { font-size: 17px; opacity: 0.8; }
+.sessname {
+  display: flex; align-items: center; padding: 0 40px 0 30px;
+  font-size: 30px; font-weight: 700; color: var(--dim); font-style: italic; white-space: nowrap; max-width: 520px; overflow: hidden; text-overflow: ellipsis;
+}
+.hud .spacer { flex: 1; }
+.flagbox {
+  align-self: center; display: flex; align-items: center; gap: 16px; height: 64px; padding: 0 34px;
+  border: 3px solid var(--faint); color: var(--dim); font-size: 30px; font-weight: 900; font-style: italic;
+  transform: skewX(-12deg); margin-right: 34px; white-space: nowrap;
+}
+.flagbox > * { transform: skewX(12deg); }
+.flagbox .en { font-size: 20px; }
+.flagbox .lamp { width: 18px; height: 18px; border-radius: 50%; background: currentColor; box-shadow: 0 0 18px currentColor; }
+.flagbox.running { border-color: var(--green); color: var(--green); }
+.flagbox.scheduled { border-color: var(--amber); color: var(--amber); }
+.flagbox.aborted { border-color: var(--red); color: #ff5a52; }
+.flagbox.checkered { border-color: #fff; color: #fff; background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 28px 28px; }
+.flagbox.checkered > * { background: #000; padding: 2px 10px; }
+.flagbox.checkered .lamp { display: none; }
+.clock {
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-end; min-width: 360px;
+  padding: 0 48px 0 70px; background: var(--panel-2); border-left: 4px solid var(--red);
+  clip-path: polygon(46px 0, 100% 0, 100% 100%, 0 100%);
+}
+.clock .lbl { font-size: 20px; color: var(--dim); font-weight: 700; display: flex; gap: 12px; align-items: baseline; }
+.clock .lbl .en { font-size: 16px; color: var(--faint); }
+.clock .val { font-size: 88px; line-height: 0.9; }
+.clock .val.low { color: var(--yellow); }
+.clock .val.small { font-size: 56px; font-family: var(--cjk); font-weight: 900; }
+.flagbar { position: absolute; top: 118px; left: 0; right: 0; height: 8px; background: var(--faint); }
+.flagbar.running { background: var(--green); box-shadow: 0 0 24px rgba(31, 214, 95, 0.5); }
+.flagbar.scheduled { background: var(--amber); }
+.flagbar.aborted { background: var(--red); }
+.flagbar.checkered { background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 8px 8px; height: 16px; }
+
+/* ---- body areas ---- */
+.area { position: absolute; top: 150px; bottom: 64px; left: 48px; right: 48px; display: grid; grid-template-columns: 1fr 520px; gap: 36px; }
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; }
+aside { display: flex; flex-direction: column; gap: 22px; min-height: 0; }
+
+/* ---- timing tower ---- */
+.thead, .row {
+  display: grid; align-items: center;
+  grid-template-columns: 104px 16px 92px minmax(0, 1fr) 170px 170px 170px 150px;
+}
+.thead { height: 36px; padding: 0 30px 0 12px; color: var(--faint); font-size: 18px; font-weight: 700; }
+.thead > * { padding-left: 16px; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.thead > :first-child { padding-left: 0; justify-content: center; }
+.thead .en { font-size: 14px; letter-spacing: 0.12em; }
+.thead .r { justify-content: flex-end; padding-right: 16px; }
+.rows { position: relative; flex: 1; }
+.row {
+  position: absolute; left: 0; right: 0; height: var(--rh);
+  transition: top 0.9s cubic-bezier(0.65, 0, 0.25, 1);
+  background: linear-gradient(90deg, #171d27, #10151d 70%, #0d1118);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  padding: 0 30px 0 12px;
+  font-size: calc(var(--rh) * 0.36);
+}
+.row::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--flashc, transparent); opacity: 0; }
+.row.flash::after { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { opacity: 0.38; } 100% { opacity: 0; } }
+.row .pos {
+  align-self: stretch; display: flex; align-items: center; justify-content: center;
+  background: #f4f6fa; color: #05070b; font-size: 1.45em; margin: 12px 0;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+.row.p1 .pos { background: var(--yellow); }
+.row .band { align-self: stretch; margin: 12px 0 12px 8px; background: var(--carc); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.row .car { color: var(--carc); font-size: 1.15em; text-align: center; }
+.row .who { min-width: 0; padding-left: 8px; }
+.row .drv { font-size: 1em; font-weight: 800; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 14px; }
+.row .meta { font-size: 0.48em; color: var(--dim); margin-top: 0.15em; font-weight: 600; white-space: nowrap; }
+.row .meta .n { font-size: 1.2em; color: var(--text); margin: 0 0.15em; }
+.chk { display: inline-block; width: 1.05em; height: 0.72em; flex: none; background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 0.24em 0.24em; transform: skewX(-12deg); }
+.row .t { text-align: right; padding-right: 16px; font-size: 1.05em; }
+.row .t.pb { color: var(--green); }
+.row .t.sb { color: var(--purple); }
+.row .int { text-align: right; }
+.chip {
+  display: inline-block; padding: 0.08em 0.45em; font-size: 0.78em; background: #1d2430; color: var(--text);
+  transform: skewX(-12deg); white-space: nowrap;
+}
+.chip > span { display: inline-block; transform: skewX(12deg); }
+.chip.lead { background: var(--yellow); color: #000; font-family: var(--cjk); font-style: normal; font-weight: 900; font-size: 0.56em; padding: 0.25em 0.8em; }
+.chip.wait { background: transparent; color: var(--faint); font-family: var(--cjk); font-style: normal; font-size: 0.48em; font-weight: 700; }
+.spark { display: flex; align-items: flex-end; justify-content: flex-end; gap: 5px; height: 50%; padding: 0 16px; }
+.spark i { flex: 0 0 12px; background: #3a4558; min-height: 6%; border-radius: 1px 1px 0 0; }
+.spark i.pb { background: var(--green); }
+.spark i.sb { background: var(--purple); }
+.spark i.last { outline: 1px solid rgba(255,255,255,0.55); }
+
+/* ---- track position ---- */
+.track { height: 150px; margin-top: 18px; position: relative; background: linear-gradient(180deg, var(--panel), rgba(14,18,24,0.4)); border-top: 2px solid var(--line); flex: none; }
+.track h3 { position: absolute; left: 30px; top: 14px; font-size: 18px; color: var(--dim); font-weight: 700; display: flex; gap: 12px; align-items: baseline; }
+.track h3 .en { font-size: 14px; color: var(--faint); }
+.track h3 em { font-style: normal; color: var(--faint); font-size: 15px; font-weight: 600; }
+.lane { position: absolute; left: 80px; right: 60px; top: 86px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #2a3342, #1a212c); }
+.lane .sf { position: absolute; left: -26px; top: -22px; width: 18px; height: 54px; background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 9px 9px; }
+.lane .dot {
+  position: absolute; top: 50%; left: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%;
+  background: var(--carc); color: #000; display: flex; align-items: center; justify-content: center;
+  font-size: 26px; border: 3px solid #05070b; box-shadow: 0 0 0 2px var(--carc), 0 6px 18px rgba(0,0,0,0.6);
+}
+.lane .dot.stale { opacity: 0.35; }
+.lane .dot.done { background: #fff; box-shadow: 0 0 0 2px #fff; }
+
+/* ---- side cards ---- */
+.card { background: var(--panel); border: 1px solid var(--line); position: relative; overflow: hidden; }
+.card > h2 { display: flex; align-items: baseline; gap: 12px; padding: 16px 22px 10px; font-size: 20px; font-weight: 800; }
+.card > h2 .en { font-size: 15px; color: var(--faint); }
+.fastest { background: linear-gradient(120deg, #3b1670, #1c0e33 70%); border-color: #5b2aa0; padding-bottom: 18px; flex: none; }
+.fastest > h2 { color: #e2ccff; }
+.fastest > h2 .en { color: #b993f5; }
+.fastest .body { display: flex; align-items: center; gap: 18px; padding: 4px 22px 0; }
+.fastest .tm { font-size: 76px; line-height: 0.95; color: #fff; margin-left: auto; }
+.fastest .nm { font-size: 30px; font-weight: 800; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fastest .lp { font-size: 17px; color: #c9b0ef; margin-top: 4px; }
+.fastest .empty { font-size: 24px; color: #a68bd0; padding: 6px 22px 6px; }
+.tag { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; height: 38px; padding: 0 8px; background: var(--carc); color: #000; font-size: 26px; transform: skewX(-12deg); flex: none; }
+.tag > span { transform: skewX(12deg); }
+.list { padding: 0 22px 14px; display: flex; flex-direction: column; }
+.list .it { display: grid; grid-template-columns: 34px 58px minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 46px; border-top: 1px solid #1a212b; font-size: 22px; }
+.list .it:first-child { border-top: 0; }
+.list .rk { color: var(--faint); font-size: 24px; text-align: center; }
+.list .nm { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list .tm { font-size: 30px; text-align: right; }
+.list .tm.pb { color: var(--green); }
+.list .tm.sb { color: var(--purple); }
+.list .tag { min-width: 44px; height: 30px; font-size: 21px; }
+.feed { flex: 1; min-height: 0; }
+.none { color: var(--faint); font-size: 20px; padding: 10px 0 14px; }
+
+/* ---- toast ---- */
+.toast {
+  position: absolute; left: 0; bottom: 186px; height: 92px; display: flex; align-items: center; gap: 26px;
+  padding: 0 60px 0 34px; background: linear-gradient(90deg, #7c2ae8, #4c1596); color: #fff;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 40px) 100%, 0 100%);
+  transform: translateX(-110%); visibility: hidden;
+  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1), visibility 0s 0.5s;
+  z-index: 5;
+}
+.toast.show { transform: translateX(0); visibility: visible; transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1); }
+.toast.win { background: #f4f6fa; color: #05070b; }
+.toast .k { display: flex; flex-direction: column; font-size: 30px; font-weight: 900; font-style: italic; line-height: 1.05; white-space: nowrap; }
+.toast .k .en { font-size: 16px; opacity: 0.8; }
+.toast .nm { font-size: 40px; font-weight: 900; font-style: italic; white-space: nowrap; }
+.toast .tm { font-size: 64px; }
+
+/* ---- results ---- */
+.res-title { display: flex; align-items: baseline; gap: 18px; font-size: 44px; font-weight: 900; font-style: italic; margin-bottom: 16px; }
+.res-title .en { font-size: 22px; color: var(--faint); }
+.res-title .note { font-size: 22px; color: #ff5a52; font-style: normal; font-weight: 700; }
+.podium { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 26px; align-items: end; height: 520px; }
+.step { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 26px 28px; background: linear-gradient(180deg, #1a212c, #0f141b); border-top: 8px solid var(--carc); overflow: hidden; }
+.step.p1 { height: 100%; }
+.step.p2 { height: 82%; }
+.step.p3 { height: 68%; }
+.step .big { font-size: 170px; line-height: 0.85; color: rgba(255,255,255,0.08); position: absolute; right: 22px; bottom: 10px; }
+.step.p1 .big { color: rgba(255, 212, 0, 0.2); }
+.step .row1 { display: flex; align-items: center; gap: 14px; }
+.step .nm { font-size: 44px; font-weight: 900; font-style: italic; margin-top: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .st { display: flex; gap: 30px; margin-top: 14px; color: var(--dim); font-size: 18px; }
+.step .st b { display: block; font-family: var(--num); font-style: italic; font-weight: 800; font-size: 44px; color: var(--text); }
+.step .st b.sb { color: var(--purple); }
+.step .medal { font-size: 22px; font-weight: 900; padding: 4px 14px; background: #f4f6fa; color: #000; transform: skewX(-12deg); }
+.step.p1 .medal { background: var(--yellow); }
+.rest { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 26px; }
+.rest .it { display: grid; grid-template-columns: 54px 60px minmax(0,1fr) auto auto; gap: 14px; align-items: center; height: 58px; padding: 0 20px; background: #10151d; font-size: 24px; }
+.rest .rk { font-size: 30px; color: var(--dim); }
+.rest .nm { font-weight: 800; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rest .tm { font-size: 30px; }
+.rest .sm { font-size: 18px; color: var(--dim); }
+
+/* ---- before the start ---- */
+.pre-title { font-size: 92px; font-weight: 900; font-style: italic; line-height: 1; }
+.pre-title .en { display: block; font-size: 30px; color: var(--red); margin-bottom: 18px; }
+.pre-sub { font-size: 30px; color: var(--dim); margin-top: 18px; }
+.grid { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; max-width: 1180px; }
+.grid .slot { display: flex; align-items: center; gap: 22px; height: 92px; padding: 0 28px; background: #10151d; border-left: 8px solid var(--carc); font-size: 38px; font-weight: 800; font-style: italic; }
+.grid .slot:nth-child(even) { margin-top: 46px; margin-bottom: -46px; }
+.grid .slot .g { font-family: var(--num); color: var(--faint); font-size: 30px; width: 54px; }
+.grid .slot .tag { min-width: 64px; height: 46px; font-size: 30px; }
+
+/* ---- footer ---- */
+.foot { position: absolute; left: 48px; right: 48px; bottom: 0; height: 52px; display: flex; align-items: center; gap: 28px; color: var(--faint); font-size: 18px; border-top: 1px solid var(--line); }
+.foot .sp { flex: 1; }
+.foot .conn::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--green); margin-right: 8px; }
+.foot .conn.off { color: #ff5a52; }
+.foot .conn.off::before { background: var(--red); }
+.legend { display: flex; gap: 22px; align-items: center; }
+.legend i { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <header class="hud">
+    <div class="brand">
+      <div class="tk" id="trackName">赛道</div>
+      <div class="sub" id="kindBox"><div class="kind" id="kind"></div><div class="kind-en en" id="kindEn"></div></div>
+    </div>
+    <div class="sessname" id="sname"></div>
+    <div class="spacer"></div>
+    <div class="flagbox" id="flag"><span class="lamp"></span><span id="flagText">空闲</span><span class="en" id="flagEn"></span></div>
+    <div class="clock"><div class="lbl"><span id="clockLbl"></span><span class="en" id="clockEn"></span></div><div class="val n" id="clock">—</div></div>
+  </header>
+  <div class="flagbar" id="flagbar"></div>
+
+  <!-- live timing -->
+  <section class="area" id="live" hidden>
+    <div class="main">
+      <div class="thead">
+        <span>名次</span><span></span><span>车号</span><span>车手</span>
+        <span>近况 <i class="en">Trend</i></span>
+        <span class="r">上一圈 <i class="en">Last</i></span>
+        <span class="r">最快圈 <i class="en">Best</i></span>
+        <span class="r">间隔 <i class="en">Int</i></span>
+      </div>
+      <div class="rows" id="rows"></div>
+      <div class="track">
+        <h3>赛道位置 <span class="en">Track position</span> <em>按圈速推算</em></h3>
+        <div class="lane" id="lane"><div class="sf"></div></div>
+      </div>
+      <div class="toast" id="toast"></div>
+    </div>
+    <aside>
+      <div class="card fastest" id="fastest"></div>
+      <div class="card feed"><h2>最新圈速 <span class="en">Latest laps</span></h2><div class="list" id="feed"></div></div>
+    </aside>
+  </section>
+
+  <!-- results -->
+  <section class="area" id="results" hidden>
+    <div class="main">
+      <div class="res-title" id="resTitle"></div>
+      <div class="podium" id="podium"></div>
+      <div class="rest" id="rest"></div>
+    </div>
+    <aside>
+      <div class="card fastest" id="resFastest"></div>
+      <div class="card"><h2>今日最快 <span class="en">Today's best</span></h2><div class="list" id="today1"></div></div>
+    </aside>
+  </section>
+
+  <!-- before the start / idle -->
+  <section class="area" id="pre" hidden>
+    <div class="main" style="padding-top:40px">
+      <div class="pre-title" id="preTitle"></div>
+      <div class="pre-sub" id="preSub"></div>
+      <div class="grid" id="grid"></div>
+    </div>
+    <aside>
+      <div class="card"><h2>今日最快 <span class="en">Today's best</span></h2><div class="list" id="today2"></div></div>
+    </aside>
+  </section>
+
+  <footer class="foot">
+    <span class="legend"><span><i style="background:var(--purple)"></i>全场最快</span><span><i style="background:var(--green)"></i>个人最快</span><span><i style="background:var(--yellow)"></i>领先</span></span>
+    <span class="sp"></span>
+    <span id="wall" class="n" style="font-size:22px;color:var(--dim)"></span>
+    <span class="conn" id="conn">已连接</span>
+  </footer>
+</div>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const trackId = Number(location.pathname.split('/').pop()) || 1;
+const $ = id => document.getElementById(id);
+const KIND_EN = { practice: 'Practice', qualifying: 'Qualifying', race: 'Race' };
+const FLAG = {
+  running: ['绿旗', 'Green flag'], checkered: ['方格旗', 'Chequered'], scheduled: ['等待发车', 'Standby'],
+  finished: ['已结束', 'Final'], aborted: ['已中止', 'Abandoned'], idle: ['空闲', 'Idle'],
+};
+let snap = null;
+let seenEvents = null; // events already shown, so a reconnect doesn't replay toasts
+const rowEls = new Map();
+const dotEls = new Map();
+
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  $('stage').style.transform = `translate(-50%, -50%) scale(${s})`;
+}
+addEventListener('resize', fit);
+fit();
+
+const tag = n => `<span class="tag n" style="--carc:${RC.carColor(n)}"><span>${n}</span></span>`;
+const name = (d, car) => RC.esc(d || '车 ' + car);
+
+function render() {
+  const s = snap.session;
+  const state = s ? s.state : 'idle';
+  document.title = snap.track.name + ' · 计时';
+  $('trackName').textContent = snap.track.name;
+  $('kindBox').hidden = !s;
+  if (s) { $('kind').textContent = RC.KIND[s.kind]; $('kindEn').textContent = KIND_EN[s.kind]; }
+  $('sname').textContent = s && s.name !== RC.KIND[s.kind] ? s.name : '';
+  $('flag').className = 'flagbox ' + state;
+  $('flagText').textContent = FLAG[state][0];
+  $('flagEn').textContent = FLAG[state][1];
+  $('flagbar').className = 'flagbar ' + state;
+
+  const view = !s || state === 'scheduled' ? 'pre' : (state === 'finished' || state === 'aborted') ? 'results' : 'live';
+  for (const v of ['pre', 'live', 'results']) $(v).hidden = v !== view;
+  if (view === 'live') renderLive(s);
+  if (view === 'results') renderResults(s);
+  if (view === 'pre') renderPre(s);
+  showToasts(s);
+  tick();
+}
+
+// ---- live ------------------------------------------------------------------------
+
+function rowHeight(n) { return Math.max(64, Math.min(124, Math.floor((640 - 10 * (n - 1)) / Math.max(n, 1)))); }
+
+function spark(st) {
+  const last = (st.laps_list || []).slice(-8);
+  if (!last.length) return '';
+  const best = snap.best_ms || Math.min(...last.map(l => l.ms));
+  const top = best * 1.3;
+  return last.map((l, i) => {
+    const h = Math.max(8, Math.min(100, 100 - ((l.ms - best) / (top - best)) * 85));
+    const cls = l.ms === snap.best_ms ? 'sb' : l.ms === st.best_ms ? 'pb' : '';
+    return `<i class="${cls} ${i === last.length - 1 ? 'last' : ''}" style="height:${h.toFixed(0)}%"></i>`;
+  }).join('');
+}
+
+function interval(st, s) {
+  if (!st.started) return '<span class="chip wait"><span>等待过线</span></span>';
+  if (st.pos === 1) return '<span class="chip lead"><span>领先</span></span>';
+  if (st.int_laps) return `<span class="chip n"><span>+${st.int_laps} 圈</span></span>`;
+  if (!st.int_ms && s.kind !== 'race') return '<span class="chip wait"><span>—</span></span>';
+  return `<span class="chip n"><span>+${(st.int_ms / 1000).toFixed(3)}</span></span>`;
+}
+
+function renderLive(s) {
+  const rows = $('rows');
+  const list = snap.standings;
+  const h = rowHeight(list.length);
+  rows.style.setProperty('--rh', h + 'px');
+  const keep = new Set();
+  list.forEach((st, i) => {
+    keep.add(st.car);
+    let el = rowEls.get(st.car);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'row';
+      el.style.top = (i * (h + 10)) + 'px';
+      rows.appendChild(el);
+      rowEls.set(st.car, el);
+    }
+    el.style.setProperty('--carc', RC.carColor(st.car));
+    el.style.top = (i * (h + 10)) + 'px';
+    el.classList.toggle('p1', i === 0);
+    const sb = st.best_ms && st.best_ms === snap.best_ms;
+    const lastCls = st.last_ms && st.last_ms === snap.best_ms ? 'sb' : (st.last_ms && st.last_ms === st.best_ms ? 'pb' : '');
+    const meta = st.finished ? '已完成'
+      : st.started ? `已跑<span class="n">${st.laps}</span>圈${s.kind === 'race' && s.laps ? ` / ${s.laps}` : ''}`
+      : '尚未过线';
+    el.innerHTML = `
+      <div class="pos n">${st.pos}</div>
+      <div class="band"></div>
+      <div class="car n">${st.car}</div>
+      <div class="who"><div class="drv">${name(st.driver, st.car)}${st.finished ? '<span class="chk"></span>' : ''}</div><div class="meta">${meta}</div></div>
+      <div class="spark">${spark(st)}</div>
+      <div class="t n ${lastCls}">${RC.lap(st.last_ms)}</div>
+      <div class="t n ${sb ? 'sb' : ''}">${RC.lap(st.best_ms)}</div>
+      <div class="int">${interval(st, s)}</div>`;
+  });
+  for (const [car, el] of rowEls) if (!keep.has(car)) { el.remove(); rowEls.delete(car); }
+
+  const lane = $('lane');
+  for (const st of list) {
+    let d = dotEls.get(st.car);
+    if (!d) {
+      d = document.createElement('div');
+      d.className = 'dot n';
+      d.textContent = st.car;
+      d.style.setProperty('--carc', RC.carColor(st.car));
+      lane.appendChild(d);
+      dotEls.set(st.car, d);
+    }
+    d.dataset.cross = st.last_cross_ms || 0;
+    d.dataset.lap = st.last_ms || st.best_ms || 0;
+    d.dataset.done = st.finished ? 1 : 0;
+    d.hidden = !st.started;
+  }
+  for (const [car, d] of dotEls) if (!keep.has(car)) { d.remove(); dotEls.delete(car); }
+
+  $('fastest').innerHTML = fastestCard('全场最快圈', list);
+  const laps = snap.events.filter(e => e.kind === 'lap').slice(-9).reverse();
+  $('feed').innerHTML = laps.length ? laps.map(e => `<div class="it">
+      <span class="rk n">${e.lap}</span>${tag(e.car)}
+      <span class="nm">${name(e.driver, e.car)}</span>
+      <span class="tm n ${e.sb ? 'sb' : e.pb ? 'pb' : ''}">${RC.lap(e.ms)}</span></div>`).join('')
+    : '<div class="none">等待第一圈…</div>';
+}
+
+function fastestCard(title, list) {
+  const fs = list.filter(x => x.best_ms && x.best_ms === snap.best_ms)[0];
+  return `<h2>${title} <span class="en">Fastest lap</span></h2>` + (fs
+    ? `<div class="body">${tag(fs.car)}<div style="min-width:0"><div class="nm">${name(fs.driver, fs.car)}</div><div class="lp">第 ${fs.best_lap} 圈</div></div><div class="tm n">${RC.lap(fs.best_ms)}</div></div>`
+    : '<div class="empty">还没有完整的一圈</div>');
+}
+
+// The dots move between snapshots, from the time since each car's last
+// crossing and its last lap time: an estimate, not a measurement.
+function moveDots() {
+  if (snap && !$('live').hidden) {
+    const now = Date.now() + snap.clockSkew;
+    for (const d of dotEls.values()) {
+      const cross = Number(d.dataset.cross);
+      if (!cross) continue;
+      const f = (now - cross) / (Number(d.dataset.lap) || 9000);
+      const done = d.dataset.done === '1';
+      d.classList.toggle('done', done);
+      d.classList.toggle('stale', !done && f > 1.6);
+      d.style.left = (done ? 0 : Math.min(Math.max(f, 0), 0.985) * 100) + '%';
+    }
+  }
+  requestAnimationFrame(moveDots);
+}
+requestAnimationFrame(moveDots);
+
+// ---- toasts ------------------------------------------------------------------------
+
+let toastTimer = 0;
+const toastQueue = [];
+function showToasts(s) {
+  const key = e => [s && s.id, e.kind, e.car, e.lap, e.ms].join(':');
+  const evs = snap.events;
+  if (seenEvents === null || !s) { seenEvents = new Set(evs.map(key)); return; }
+  for (const e of evs) {
+    const k = key(e);
+    if (seenEvents.has(k)) continue;
+    seenEvents.add(k);
+    const lead = snap.standings[0];
+    if (e.kind === 'lap' && s.kind === 'race' && e.finished && lead && lead.car === e.car && snap.standings.filter(x => x.finished).length === 1)
+      toastQueue.push({ cls: 'win', k: '冠军', en: 'Winner', e: { ...e, ms: lead.total_ms } });
+    else if (e.kind === 'lap' && e.sb && e.lap > 1)
+      toastQueue.push({ cls: '', k: '全场最快圈', en: 'Fastest lap', e });
+    const row = rowEls.get(e.car);
+    if (row && e.kind === 'lap') {
+      row.style.setProperty('--flashc', e.sb ? 'var(--purple)' : e.pb ? 'var(--green)' : '#ffffff');
+      row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+    }
+  }
+  nextToast();
+}
+function nextToast() {
+  const t = $('toast');
+  if (toastTimer || !toastQueue.length) return;
+  const q = toastQueue.shift();
+  t.className = 'toast ' + q.cls;
+  t.innerHTML = `<div class="k">${q.k}<span class="en">${q.en}</span></div>${tag(q.e.car)}<div class="nm">${name(q.e.driver, q.e.car)}</div><div class="tm n">${RC.lap(q.e.ms)}</div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('show')));
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    setTimeout(() => { toastTimer = 0; nextToast(); }, 600);
+  }, 4500);
+}
+
+// ---- results -----------------------------------------------------------------------
+
+function renderResults(s) {
+  const race = s.kind === 'race';
+  $('resTitle').innerHTML = `最终成绩 <span class="en">Classification</span>${s.state === 'aborted' ? '<span class="note">本场已中止，成绩不计入排行</span>' : ''}`;
+  const list = snap.standings.filter(x => x.started);
+  const best = st => `<div>最快圈<b class="${st.best_ms === snap.best_ms ? 'sb' : ''}">${RC.lap(st.best_ms)}</b></div>`;
+  const laps = st => `<div>圈数<b>${st.laps}</b></div>`;
+  $('podium').innerHTML = [1, 0, 2].map(i => {
+    const st = list[i];
+    if (!st) return '<div></div>';
+    return `<div class="step p${i + 1}" style="--carc:${RC.carColor(st.car)}">
+      <div class="big n">P${i + 1}</div>
+      <div class="row1"><span class="medal">第 ${i + 1} 名</span>${tag(st.car)}</div>
+      <div class="nm">${name(st.driver, st.car)}</div>
+      <div class="st">${race ? laps(st) + best(st) : best(st) + laps(st)}</div></div>`;
+  }).join('');
+  $('rest').innerHTML = list.slice(3).map(st => `<div class="it">
+      <span class="rk n">P${st.pos}</span>${tag(st.car)}<span class="nm">${name(st.driver, st.car)}</span>
+      <span class="sm">${st.laps} 圈</span><span class="tm n">${RC.lap(st.best_ms)}</span></div>`).join('');
+  $('resFastest').innerHTML = fastestCard('本场最快圈', list);
+  renderToday('today1');
+}
+
+function renderToday(id) {
+  const best = snap.today[0] && snap.today[0].ms;
+  $(id).innerHTML = snap.today.length ? snap.today.map((b, i) => `<div class="it">
+      <span class="rk n">${i + 1}</span>${tag(b.car)}<span class="nm">${name(b.driver, b.car)}</span>
+      <span class="tm n ${b.ms === best ? 'sb' : ''}">${RC.lap(b.ms)}</span></div>`).join('')
+    : '<div class="none">今天还没有成绩</div>';
+}
+
+// ---- before the start ------------------------------------------------------------
+
+function renderPre(s) {
+  if (s) {
+    $('preTitle').innerHTML = `<span class="en">Next session · ${KIND_EN[s.kind]}</span>即将发车`;
+    $('preSub').textContent = s.entries.length ? '发车名单' : '开放场次：所有车都计时';
+    $('grid').innerHTML = s.entries.map((e, i) => `<div class="slot" style="--carc:${RC.carColor(e.car)}">
+      <span class="g">${i + 1}</span>${tag(e.car)}<span>${name(e.driver, e.car)}</span></div>`).join('');
+  } else {
+    $('preTitle').innerHTML = '<span class="en">Track open</span>欢迎来比赛';
+    $('preSub').textContent = '请到柜台报名，下一场马上开始';
+    $('grid').innerHTML = '';
+  }
+  renderToday('today2');
+}
+
+// ---- clock ---------------------------------------------------------------------
+
+function tick() {
+  if (!snap) return;
+  const s = snap.session;
+  const now = Date.now() + snap.clockSkew;
+  const c = $('clock');
+  $('wall').textContent = new Date(now).toTimeString().slice(0, 8);
+  c.classList.remove('low', 'small');
+  let lbl = '现在时间', en = 'Local time', val = new Date(now).toTimeString().slice(0, 5);
+  if (s && s.state === 'running' && s.deadline_ms) {
+    const left = s.deadline_ms - now;
+    lbl = '剩余时间'; en = 'Time left'; val = RC.clock(left);
+    c.classList.toggle('low', left < 30000);
+  } else if (s && s.state === 'running' && s.laps) {
+    const lead = snap.standings[0];
+    lbl = '圈数'; en = 'Lap'; val = Math.min((lead ? lead.laps : 0) + 1, s.laps) + '/' + s.laps;
+  } else if (s && s.state === 'running') {
+    lbl = '已进行'; en = 'Elapsed'; val = RC.clock(now - s.started_ms);
+  } else if (s && s.state === 'checkered') {
+    lbl = '冲线即完成'; en = 'Final lap'; val = '最后一圈'; c.classList.add('small');
+  }
+  $('clockLbl').textContent = lbl;
+  $('clockEn').textContent = en;
+  c.textContent = val;
+}
+setInterval(tick, 200);
+
+RC.follow(trackId, s => { snap = s; render(); }, ok => {
+  const c = $('conn');
+  c.classList.toggle('off', !ok);
+  c.textContent = ok ? '已连接' : '连接中断，重连中…';
+});
+</script>
+</body>
+</html>

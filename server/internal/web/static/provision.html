@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>USB 布建</title>
+<link rel="stylesheet" href="/static/admin.css">
+<style>
+.grid { grid-template-columns: minmax(0, 720px); justify-content: center; }
+nav.links { display: flex; gap: 14px; margin-left: auto; font-size: 13px; }
+.note { color: var(--dim); font-size: 13px; margin: 0 0 10px; }
+.note b { color: var(--text); }
+.warn { color: var(--red); }
+.found { font-size: 15px; margin-bottom: 10px; }
+pre.log { margin: 0; max-height: 260px; overflow: auto; font: 12px/1.5 "SF Mono", Menlo, monospace; color: var(--dim); white-space: pre-wrap; }
+.okmsg { color: var(--green); font-weight: 600; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>USB 布建</h1>
+  <span class="sub">让车和 P4 连上场馆 WiFi 和服务器</span>
+  <nav class="links"><a href="/fleet">车队管理</a><a href="/ops">场次运营</a></nav>
+</header>
+<div class="grid">
+  <div class="card">
+    <div class="sec">
+      <h3>1 · 用 USB 连接</h3>
+      <p class="note">用 Chrome 或 Edge，在<b>服务器这台 Mac 上</b>打开 <span class="num">http://localhost:8080/provision</span>（浏览器只在 localhost 或 HTTPS 下允许网页用 USB 串口）。设备接上 USB 后按下面的按钮，在弹出的清单里选：车是 <b>USB JTAG/serial debug unit</b>；P4 是它的「USB TO UART」口（<b>USB Single Serial</b> 或类似名称）。</p>
+      <p class="warn" id="noSerial" hidden>这个浏览器不支持 Web Serial，或者不是在 localhost 打开的。</p>
+      <div class="btns"><button class="primary" id="connect">连接设备</button><button id="disconnect" hidden>断开</button></div>
+      <div class="found" id="found"></div>
+    </div>
+    <div class="sec">
+      <h3>2 · 填写网络设置</h3>
+      <form id="form">
+        <div class="row">
+          <label>名称<input name="name" placeholder="例如 7 号车、驾驶台 1"></label>
+        </div>
+        <div class="row">
+          <label>场馆 WiFi 名称（SSID）<input name="ssid" required autocomplete="off"></label>
+          <label>WiFi 密码<input name="pass" type="password" autocomplete="off"></label>
+        </div>
+        <div class="row">
+          <label>服务器地址（这台 Mac 在场馆网络上的 IP）<select name="server" id="server"></select></label>
+        </div>
+        <p class="note">WiFi 密码只经 USB 写进设备里，不会送到服务器。服务器会给这台设备发一组新的登录密码（MQTT），一起写进去。车只能连 2.4 GHz 的 WiFi。</p>
+        <div class="btns"><button class="primary" id="write" disabled>写入并连线</button></div>
+        <div class="err" id="err"></div>
+        <div class="okmsg" id="ok"></div>
+      </form>
+    </div>
+    <div class="sec">
+      <h3>串口输出</h3>
+      <pre class="log" id="log"></pre>
+    </div>
+  </div>
+</div>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let port = null, reader = null, writer = null, dev = null;
+let buf = '';
+const KIND = { car: '车', wheel: 'P4 驾驶台' };
+const waiters = [];
+
+function log(s) {
+  const el = $('log');
+  el.textContent += s;
+  if (el.textContent.length > 20000) el.textContent = el.textContent.slice(-15000);
+  el.scrollTop = el.scrollHeight;
+}
+
+// Resolves with the first line matching re, or rejects after ms.
+function waitLine(re, ms = 3000) {
+  return new Promise((resolve, reject) => {
+    const w = { re, resolve };
+    waiters.push(w);
+    setTimeout(() => {
+      const i = waiters.indexOf(w);
+      if (i >= 0) { waiters.splice(i, 1); reject(new Error('设备没有回应（' + re + '）')); }
+    }, ms);
+  });
+}
+
+function gotLine(line) {
+  for (let i = 0; i < waiters.length; i++) {
+    const m = line.match(waiters[i].re);
+    if (m) { waiters.splice(i, 1)[0].resolve(m); return; }
+  }
+}
+
+async function readLoop() {
+  const dec = new TextDecoder();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const s = dec.decode(value, { stream: true });
+      log(s);
+      buf += s;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        gotLine(buf.slice(0, i).replace(/\r$/, ''));
+        buf = buf.slice(i + 1);
+      }
+    }
+  } catch (e) { log('\n[读取中断：' + e.message + ']\n'); }
+}
+
+async function send(line) {
+  log('> ' + (line.startsWith('net pass ') ? 'net pass ••••' : line.startsWith('net key ') ? 'net key ••••' : line) + '\n');
+  await writer.write(new TextEncoder().encode(line + '\n'));
+}
+
+async function cmd(line, re, ms) {
+  const p = waitLine(re, ms);
+  await send(line);
+  return p;
+}
+
+async function connect() {
+  $('err').textContent = '';
+  try {
+    // the car's own USB (Espressif), the P4's CH343 USB-to-UART (WCH)
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }, { usbVendorId: 0x1a86 }] });
+    await port.open({ baudRate: 115200 });
+    reader = port.readable.getReader();
+    writer = port.writable.getWriter();
+    readLoop();
+    $('connect').hidden = true; $('disconnect').hidden = false;
+    // opening the P4's port can reset it: give it a few tries while it boots
+    let m = null;
+    for (let i = 0; i < 4 && !m; i++) m = await cmd('id', /^id ([0-9a-f]{12}) (\S+) (\S+)/, 3000).catch(() => null);
+    if (!m) throw new Error('设备没有回应 id：固件太旧（要有布建指令的版本），或选错了串口');
+    dev = { id: m[1], kind: m[2], fw: m[3] };
+    const known = await RC.api('GET', '/api/fleet').then(s => s.devices.find(d => d.id === dev.id)).catch(() => null);
+    $('found').innerHTML = `找到 <b>${KIND[dev.kind] || RC.esc(dev.kind)}</b> <span class="num">${dev.id}</span>，固件 <span class="num">${RC.esc(dev.fw)}</span>` +
+      (known ? `<br><span class="note">服务器里已经有这台（${RC.esc(known.name || '未命名')}），再布建一次会换一组登录密码。</span>` : '');
+    if (known && known.name) $('form').name.value = known.name;
+    $('write').disabled = false;
+    await cmd('net', /^net /);
+  } catch (e) {
+    $('err').textContent = e.message.includes('No port selected') ? '' : e.message;
+  }
+}
+
+async function disconnect() {
+  try { reader && await reader.cancel(); } catch {}
+  try { reader && reader.releaseLock(); writer && writer.releaseLock(); } catch {}
+  try { port && await port.close(); } catch {}
+  port = reader = writer = dev = null;
+  $('connect').hidden = false; $('disconnect').hidden = true; $('write').disabled = true;
+  $('found').textContent = '';
+}
+
+$('connect').onclick = connect;
+$('disconnect').onclick = disconnect;
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  $('err').textContent = ''; $('ok').textContent = '';
+  if (!dev) return;
+  if (/[\r\n]/.test(f.ssid.value + f.pass.value)) { $('err').textContent = 'WiFi 名称和密码不能有换行'; return; }
+  $('write').disabled = true;
+  try {
+    const login = await RC.api('POST', '/api/devices', { id: dev.id, kind: dev.kind, name: f.name.value });
+    await cmd('net ssid ' + f.ssid.value, /^ok/);
+    await cmd('net pass ' + f.pass.value, /^ok/);
+    await cmd('net server ' + f.server.value, /^ok/);
+    await cmd('net user ' + login.user, /^ok/);
+    await cmd('net key ' + login.pass, /^ok/);
+    await cmd('net save', /^ok/);
+    $('ok').textContent = '已写入，等车连上…';
+    // the car reports "net ... mqtt up" once it is on the broker
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      const m = await cmd('net', /^net .*wifi (\S+).*mqtt (\S+)/).catch(() => null);
+      if (m && m[2] === 'up') { $('ok').innerHTML = `完成：${KIND[dev.kind] || '设备'}已经连上服务器。到 <a href="/fleet">车队管理</a> 看它。`; return; }
+      if (m && m[1] === 'c6-failed') { $('err').textContent = 'P4 的 WiFi 芯片（ESP32-C6）没有起来，看串口输出里 esp_hosted 的错误。'; return; }
+      if (m) $('ok').textContent = `等设备连上… WiFi ${m[1]}，服务器 ${m[2]}`;
+    }
+    $('err').textContent = '30 秒内没连上。检查 WiFi 名称、密码，以及设备和这台 Mac 是不是在同一个网络。';
+  } catch (err) {
+    $('err').textContent = err.message;
+  } finally {
+    $('write').disabled = !dev;
+  }
+});
+
+(async () => {
+  if (!('serial' in navigator)) { $('noSerial').hidden = false; $('connect').disabled = true; }
+  const net = await RC.api('GET', '/api/net').catch(() => ({ addrs: [], mqtt_port: 1883 }));
+  $('server').innerHTML = net.addrs.map(a => `<option value="${a.ip}:${net.mqtt_port}">${a.ip}（${a.if}）</option>`).join('') ||
+    '<option value="">找不到这台 Mac 的网络地址</option>';
+})();
+</script>
+</body>
+</html>

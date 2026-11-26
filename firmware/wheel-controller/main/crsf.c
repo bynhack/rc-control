@@ -38,8 +38,18 @@ static const char *TAG = "crsf";
 #define ADDR_HANDSET 0xEA
 #define ADDR_FC 0xC8
 #define TYPE_LINK_STATS 0x14
+#define TYPE_BATTERY 0x08 // the car's battery, through the link (car firmware: crsf_send_battery)
 #define TYPE_RC_CHANNELS 0x16
 #define TYPE_DEVICE_PING 0x28
+#define TYPE_DEVICE_INFO 0x29
+#define TYPE_PARAM_ENTRY 0x2B
+#define TYPE_PARAM_READ 0x2C
+#define TYPE_PARAM_WRITE 0x2D
+#define PARAM_COMMAND 13 // CRSF_COMMAND: a menu item that runs something
+#define CMD_CLICK 1      // command steps (ELRS lua.h: lcsClick ... lcsConfirmed)
+#define CMD_EXECUTING 2
+#define CMD_ASK_CONFIRM 3
+#define CMD_CONFIRMED 4
 #define CH_MIN 172
 #define CH_CENTER 992
 #define CH_MAX 1811
@@ -48,8 +58,32 @@ static const char *TAG = "crsf";
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_module_at = -1;
 static int64_t s_link_at = -1;
+static int64_t s_batt_at = -1; // the car's battery telemetry
+static int s_batt_dv, s_batt_pct;
 static int s_rssi, s_lq;
 static uint32_t s_frames;
+
+// ---- the module's menu (ELRS's Lua screen), for crsf_module_command() ----
+// A small state machine run by the sender: one menu frame in place of every
+// other RC frame while a command is pending, so the car keeps its channels.
+typedef enum { PQ_IDLE, PQ_PING, PQ_READ, PQ_CLICK, PQ_WAIT, PQ_DONE, PQ_FAIL } pq_state_t;
+#define PQ_REPLY_US (250 * 1000)
+#define PQ_TRIES 6
+static struct {
+    pq_state_t st;
+    char want[32];   // the command's name, e.g. "Enable WiFi"
+    int count;       // menu items on the module (from its device info)
+    int idx;         // the item being read
+    int found;       // the command's index, once found
+    int tries;
+    int64_t sent_at;
+    bool got;        // the reply to the last request came
+    bool confirmed;  // the confirmation was sent
+    uint8_t status;  // the command's last status
+    char info[96];   // the command's last info text
+    char name[32];   // the item just read
+    uint8_t type;
+} s_pq;
 
 static uint8_t crc8(const uint8_t *d, size_t n) {
     uint8_t crc = 0;
@@ -129,9 +163,46 @@ static void parse(const uint8_t *data, size_t n) {
         }
         uint8_t type = body[0];
         int64_t now = esp_timer_get_time();
+        // Extended frames: type, destination, origin, payload. Ours are to the handset from the module.
+        if ((type == TYPE_DEVICE_INFO || type == TYPE_PARAM_ENTRY) && l >= 5 && body[1] == ADDR_HANDSET &&
+            body[2] == ADDR_TX_MODULE) {
+            const uint8_t *pl = body + 3;
+            size_t pn = l - 1 - 3; // payload bytes (l counts type .. crc)
+            portENTER_CRITICAL(&s_lock);
+            if (type == TYPE_DEVICE_INFO && s_pq.st == PQ_PING) {
+                // name\0, serial 4, hw 4, sw 4, item count 1, protocol 1
+                size_t k = strnlen((const char *)pl, pn);
+                if (k + 1 + 12 < pn) {
+                    s_pq.count = pl[k + 1 + 12];
+                    s_pq.got = true;
+                }
+            } else if (type == TYPE_PARAM_ENTRY && pn >= 5) {
+                // index, chunks left, parent, type, name\0, then (a command) status, timeout, info\0
+                int idx = pl[0];
+                if ((s_pq.st == PQ_READ && idx == s_pq.idx) || ((s_pq.st == PQ_WAIT) && idx == s_pq.found)) {
+                    s_pq.type = pl[3] & 0x3F;
+                    size_t k = strnlen((const char *)pl + 4, pn - 4);
+                    snprintf(s_pq.name, sizeof s_pq.name, "%.*s", (int)k, (const char *)pl + 4);
+                    size_t at = 4 + k + 1;
+                    if (s_pq.type == PARAM_COMMAND && at + 2 <= pn) {
+                        s_pq.status = pl[at];
+                        size_t ik = at + 2 < pn ? strnlen((const char *)pl + at + 2, pn - at - 2) : 0;
+                        snprintf(s_pq.info, sizeof s_pq.info, "%.*s", (int)ik, (const char *)pl + at + 2);
+                    }
+                    s_pq.got = true;
+                }
+            }
+            portEXIT_CRITICAL(&s_lock);
+        }
         if (type != TYPE_RC_CHANNELS && type != TYPE_DEVICE_PING) {
             portENTER_CRITICAL(&s_lock);
             s_module_at = now;
+            if (type == TYPE_BATTERY && l >= 10) {
+                // payload: voltage dV (BE 16), current dA (16), used mAh (24), remaining %
+                s_batt_at = now;
+                s_batt_dv = body[1] << 8 | body[2];
+                s_batt_pct = body[8];
+            }
             if (type == TYPE_LINK_STATS && l >= 11) {
                 // payload: up_rssi1 up_rssi2 up_lq up_snr ant mode power dn_rssi dn_lq dn_snr
                 s_link_at = now;
@@ -144,6 +215,125 @@ static void parse(const uint8_t *data, size_t n) {
     }
     memmove(buf, buf + i, len - i);
     len -= i;
+}
+
+static size_t ext_frame(uint8_t type, const uint8_t *pl, size_t n, uint8_t *out) {
+    uint8_t body[8] = {type, ADDR_TX_MODULE, ADDR_HANDSET};
+    memcpy(body + 3, pl, n);
+    return frame(body, 3 + n, out);
+}
+
+// The next menu frame to send, if any (called by the sender, in place of an RC frame).
+static size_t pq_frame(uint8_t *out, int64_t now) {
+    size_t len = 0;
+    portENTER_CRITICAL(&s_lock);
+    bool waited = now - s_pq.sent_at > PQ_REPLY_US;
+    switch (s_pq.st) {
+    case PQ_PING:
+        if (s_pq.got) {
+            s_pq.st = PQ_READ, s_pq.idx = 1, s_pq.tries = 0, s_pq.got = false;
+            s_pq.sent_at = 0;
+        } else if (waited) {
+            if (++s_pq.tries > PQ_TRIES) {
+                s_pq.st = PQ_FAIL;
+                snprintf(s_pq.info, sizeof s_pq.info, "no answer from the ELRS module");
+            } else {
+                const uint8_t body[3] = {TYPE_DEVICE_PING, ADDR_TX_MODULE, ADDR_HANDSET};
+                len = frame(body, 3, out);
+                s_pq.sent_at = now;
+            }
+        }
+        break;
+    case PQ_READ:
+        if (s_pq.got) {
+            s_pq.got = false;
+            if (s_pq.type == PARAM_COMMAND && !strcmp(s_pq.name, s_pq.want)) {
+                s_pq.found = s_pq.idx, s_pq.st = PQ_CLICK, s_pq.tries = 0;
+                break;
+            }
+            s_pq.idx++, s_pq.tries = 0, s_pq.sent_at = 0;
+            waited = true;
+        }
+        if (s_pq.idx > s_pq.count) {
+            s_pq.st = PQ_FAIL;
+            snprintf(s_pq.info, sizeof s_pq.info, "no \"%.31s\" in the module menu", s_pq.want);
+        } else if (waited) {
+            if (++s_pq.tries > PQ_TRIES) { // skip an item that never answers
+                s_pq.idx++, s_pq.tries = 0;
+            }
+            const uint8_t pl[2] = {(uint8_t)s_pq.idx, 0};
+            len = ext_frame(TYPE_PARAM_READ, pl, 2, out);
+            s_pq.sent_at = now;
+        }
+        break;
+    case PQ_CLICK: {
+        const uint8_t pl[2] = {(uint8_t)s_pq.found, CMD_CLICK};
+        len = ext_frame(TYPE_PARAM_WRITE, pl, 2, out);
+        s_pq.st = PQ_WAIT, s_pq.got = false, s_pq.tries = 0, s_pq.sent_at = now;
+        break;
+    }
+    case PQ_WAIT:
+        if (s_pq.got) {
+            s_pq.got = false;
+            if (s_pq.status == CMD_ASK_CONFIRM && !s_pq.confirmed) {
+                const uint8_t pl[2] = {(uint8_t)s_pq.found, CMD_CONFIRMED};
+                len = ext_frame(TYPE_PARAM_WRITE, pl, 2, out);
+                s_pq.confirmed = true, s_pq.tries = 0, s_pq.sent_at = now;
+            } else if (s_pq.status == CMD_EXECUTING || (s_pq.confirmed && s_pq.status != CMD_ASK_CONFIRM)) {
+                s_pq.st = PQ_DONE;
+            }
+        } else if (waited) {
+            if (++s_pq.tries > PQ_TRIES) {
+                // "Enable WiFi" stops answering once it has switched over: after a confirmation, that is success
+                s_pq.st = s_pq.confirmed ? PQ_DONE : PQ_FAIL;
+                if (!s_pq.confirmed) {
+                    snprintf(s_pq.info, sizeof s_pq.info, "\"%.31s\" got no answer", s_pq.want);
+                }
+            } else { // ask for the command's status
+                const uint8_t pl[2] = {(uint8_t)s_pq.found, 0};
+                len = ext_frame(TYPE_PARAM_READ, pl, 2, out);
+                s_pq.sent_at = now;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+    portEXIT_CRITICAL(&s_lock);
+    return len;
+}
+
+bool crsf_module_command(const char *name, int timeout_ms, char *msg, int msglen) {
+    portENTER_CRITICAL(&s_lock);
+    bool busy = s_pq.st != PQ_IDLE && s_pq.st != PQ_DONE && s_pq.st != PQ_FAIL;
+    if (!busy) {
+        memset(&s_pq, 0, sizeof s_pq);
+        snprintf(s_pq.want, sizeof s_pq.want, "%s", name);
+        s_pq.st = PQ_PING;
+    }
+    portEXIT_CRITICAL(&s_lock);
+    if (busy) {
+        snprintf(msg, msglen, "another module command is running");
+        return false;
+    }
+    int64_t end = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    pq_state_t st;
+    do {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        portENTER_CRITICAL(&s_lock);
+        st = s_pq.st;
+        portEXIT_CRITICAL(&s_lock);
+    } while (st != PQ_DONE && st != PQ_FAIL && esp_timer_get_time() < end);
+    portENTER_CRITICAL(&s_lock);
+    if (st != PQ_DONE && st != PQ_FAIL) {
+        s_pq.st = PQ_FAIL;
+        snprintf(s_pq.info, sizeof s_pq.info, "timed out (item %d of %d)", s_pq.idx, s_pq.count);
+    }
+    bool ok = s_pq.st == PQ_DONE;
+    snprintf(msg, msglen, "%s", s_pq.info);
+    portEXIT_CRITICAL(&s_lock);
+    ESP_LOGI(TAG, "module command \"%s\": %s %s", name, ok ? "ok" : "failed", msg);
+    return ok;
 }
 
 // One wire: drive it only while sending, then let the module talk.
@@ -204,8 +394,13 @@ static void sender_task(void *arg) {
                 ESP_LOGI(TAG, "one wire on GPIO%d", CRSF_PIN);
             }
         }
-        size_t len;
-        if (n % PING_EVERY == 0) {
+        size_t len = 0;
+        if (n % 2 == 1) {
+            len = pq_frame(out, now); // a pending menu request takes this frame's slot
+        }
+        if (len) {
+            // sent below in place of the RC frame
+        } else if (n % PING_EVERY == 0) {
             len = frame(ping_body, sizeof(ping_body), out);
         } else {
             control_output_t o = control_output(now);
@@ -265,6 +460,9 @@ crsf_status_t crsf_status(void) {
         .rssi = s_rssi,
         .lq = s_lq,
         .frames = s_frames,
+        .batt = s_batt_at > 0 && now - s_batt_at <= 3000000,
+        .vbat = s_batt_dv / 10.0f,
+        .bat_pct = s_batt_pct,
     };
     portEXIT_CRITICAL(&s_lock);
     return s;

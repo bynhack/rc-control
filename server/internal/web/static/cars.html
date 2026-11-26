@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车辆 · 车队管理</title>
+<link rel="stylesheet" href="/static/admin.css">
+<link rel="stylesheet" href="/static/fleet.css">
+</head>
+<body>
+<main class="fl">
+  <p class="intro">每台车的实时状态。<b>配对</b>：选驾驶台后按「配对」，车会把驾驶台的短语写进自己的接收机（车离线约 20 秒）。车现在连着在线的 P4 时约 25 秒完成；连不上任何遥控器时要等接收机约 60 秒后自己开 WiFi。</p>
+  <div class="cards" id="cars"></div>
+  <div class="err" id="err"></div>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/fleet.js"></script>
+<script>
+'use strict';
+F.nav('cars');
+
+function carCard(d) {
+  const s = d.state || {};
+  const fresh = d.online && d.state && d.state_age_ms < 5000;
+  const busy = F.busy(d.cmd);
+  // battery
+  let batt;
+  if (!d.state) batt = '<div class="v">—</div>';
+  else if (s.usb_only) batt = '<div class="v">USB<small>没接电池</small></div>';
+  else {
+    const b = s.pct != null ? { pct: s.pct } : F.battery(s.vbat); // the car's own estimate (the P4 shows the same)
+    const cls = s.low ? 'bad' : b && b.pct < 25 ? 'warn' : '';
+    batt = `<div class="v num ${cls}">${s.vbat.toFixed(2)}<small>V${b ? ' · ' + b.pct + '%' : ''}${s.low ? ' · 低电断油' : ''}</small></div>${b ? F.bar(b.pct / 100, cls) : ''}`;
+  }
+  const link = !d.state ? '<div class="v">—</div>' : s.link
+    ? `<div class="v num ${s.lq < 70 ? 'warn' : ''}">${s.lq}%<small>${s.rssi} dBm</small></div>${F.bar(s.lq / 100, s.lq < 50 ? 'bad' : s.lq < 70 ? 'warn' : '')}`
+    : '<div class="v bad">无信号</div>' + F.bar(0);
+  const wifi = !d.state ? '<div class="v">—</div>'
+    : `<div class="v num">${s.wifi_rssi || '—'}<small>dBm</small></div>${F.bar(s.wifi_rssi ? (s.wifi_rssi + 90) / 50 : 0, s.wifi_rssi < -75 ? 'warn' : '')}`;
+
+  // station
+  let st = d.rx_station ? `<b>${F.esc(F.station(d.rx_station).name)}</b>`
+    : s.rx_uid ? '<span class="muted">不属于任何驾驶台</span> <span class="uid num">' + s.rx_uid.join(',') + '</span>' : '<span class="muted">未知</span>';
+  if (d.station && s.rx_uid && d.rx_station !== d.station && !busy) {
+    st += `<div class="hint bad">还不是 ${F.esc(F.station(d.station) ? F.station(d.station).name : '#' + d.station)} 的短语：按「配对」改过来。` +
+      (s.link ? '' : '车没信号：先把车重新上电，接收机约 60 秒后才会开 WiFi。') + '</div>';
+  }
+  // laps
+  const r = d.race;
+  const laps = r ? `<div class="row2"><div class="k">${F.esc(r.session)}</div><div class="laps">
+      <div>名次<b class="num">${r.pos || '—'}<small class="muted"> / ${r.of}</small></b></div>
+      <div>圈数<b class="num">${r.laps}</b></div>
+      <div>上一圈<b class="num">${RC.lap(r.last_ms)}</b></div>
+      <div>最快<b class="num ${r.best_ms && r.best_ms === r.best_all_ms ? 'sb' : ''}">${RC.lap(r.best_ms)}</b></div></div></div>` : '';
+  const live = fresh ? `<div class="row2"><div class="k">实时</div><div class="live">
+      <span class="l">油门 <span class="num">${Math.round((s.throttle || 0) * 100)}%</span></span>${F.cbar(s.throttle)}
+      <span class="l">转向 <span class="num">${Math.round((s.steer || 0) * 100)}%</span></span>${F.cbar(s.steer)}
+      <span class="l">偏航 <span class="num">${s.yaw != null ? s.yaw + '°/s' : '—'}</span></span><span class="l">陀螺仪 ${s.imu ? '正常' : '<span class="hint bad">没有</span>'}</span>
+      <span class="l">遥控帧 <span class="num">${s.frames ?? '—'}</span></span><span class="l">坏帧 <span class="num">${s.bad_frames ?? '—'}</span></span>
+    </div></div>` : '';
+  const opts = F.snap.stations.map(x => `<option value="${x.id}" ${x.id === (d.station || d.rx_station) ? 'selected' : ''} ${x.uid ? '' : 'disabled'}>${F.esc(x.name)}${x.uid ? '' : '（没短语）'}</option>`).join('');
+  return `<div class="dcard ${d.online ? '' : 'off'}" data-id="${d.id}">
+    <div class="head"><span class="dot ${d.online ? 'on' : ''}"></span><h2>${F.esc(d.name || '未命名')}</h2>
+      <span class="sp"></span>
+      ${d.online ? (fresh ? F.pill('在线', 'ok') : F.pill('数据过时', 'work')) : F.pill('离线 · ' + F.ago(d.last_seen_ms))}</div>
+    <div class="sub2 num">${d.id}${d.hello && d.hello.fw ? ' · ' + F.esc(d.hello.fw) : ''}${fresh ? ' · 开机 ' + F.dur(s.up_s) : ''}${s.limit != null ? ' · 限速 ' + s.limit + '%' : ''}</div>
+    <div class="stats"><div class="stat"><div class="k">电池</div>${batt}</div><div class="stat"><div class="k">遥控信号</div>${link}</div><div class="stat"><div class="k">场馆 WiFi</div>${wifi}</div></div>
+    <div class="rows">
+      <div class="row2"><div class="k">配对到</div><div>${st}</div></div>
+      ${laps}${live}
+      ${d.cmd ? `<div class="row2"><div class="k">最近指令</div><div>${F.cmd(d.cmd)}</div></div>` : ''}
+    </div>
+    <div class="foot">
+      <label class="inline" title="车的红外计圈发射器发出的号码（1–15）：拱门靠它认车，同一条赛道上不能重复">计圈码<input type="number" min="1" max="15" data-f="car" value="${fresh && s.car != null ? s.car : ''}" ${d.online ? '' : 'disabled'}></label>
+      <label class="inline">限速<input type="number" min="0" max="100" data-f="limit" value="${fresh && s.limit != null ? s.limit : ''}" ${d.online ? '' : 'disabled'}>%</label>
+      <select data-f="station"><option value="">驾驶台…</option>${opts}</select>
+      <button class="sm primary" data-act="pair" ${d.online && !busy ? '' : 'disabled'}>配对</button>
+      <span class="sp"></span>
+      <button class="sm" data-act="rename">改名</button>
+      <button class="sm" data-act="reboot" ${d.online ? '' : 'disabled'}>重启</button>
+      <button class="sm danger" data-act="delete">删除</button>
+    </div></div>`;
+}
+
+function render(snap) {
+  const f = document.activeElement;
+  if (f && F.$('cars').contains(f) && (f.tagName === 'INPUT' || f.tagName === 'SELECT')) return; // someone is typing
+  const cars = snap.devices.filter(d => d.kind === 'car').sort((a, b) => (b.online - a.online) || F.name(a).localeCompare(F.name(b), 'zh'));
+  F.$('cars').innerHTML = cars.length ? cars.map(carCard).join('')
+    : '<div class="empty">还没有车。车第一次要用 <a href="/provision">USB 布建</a> 设好场馆 WiFi；之后删掉的车开机会出现在「发现」里。</div>';
+}
+
+F.$('cars').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const card = b.closest('.dcard'), id = card.dataset.id, d = F.device(id);
+  F.err('err');
+  try {
+    if (b.dataset.act === 'pair') {
+      const st = +card.querySelector('[data-f=station]').value;
+      if (!st) throw new Error('先选一个驾驶台');
+      await F.api('POST', `/api/devices/${id}/pair`, { station: st });
+    } else if (b.dataset.act === 'reboot') {
+      await F.api('POST', `/api/devices/${id}/reboot`);
+    } else if (b.dataset.act === 'rename') {
+      const name = prompt('车的名称', d.name || '');
+      if (name !== null) await F.api('PATCH', `/api/devices/${id}`, { name });
+    } else if (b.dataset.act === 'delete') {
+      if (confirm(`删除 ${F.name(d)}？它的登录会失效。车开着的话，会自己出现在「发现」里，重新添加就好。`))
+        await F.api('DELETE', `/api/devices/${id}`);
+    }
+  } catch (err) { F.err('err', err); }
+});
+
+F.$('cars').addEventListener('change', async e => {
+  const f = e.target.dataset.f;
+  if (f !== 'car' && f !== 'limit') return;
+  const id = e.target.closest('.dcard').dataset.id;
+  F.err('err');
+  try { await F.api('PATCH', `/api/devices/${id}`, { [f]: +e.target.value }); } catch (err) { F.err('err', err); }
+  e.target.blur();
+});
+
+F.follow(render);
+</script>
+</body>
+</html>

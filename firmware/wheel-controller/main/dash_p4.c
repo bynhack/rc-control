@@ -6,7 +6,9 @@
 #include <stdio.h>
 
 #include "esp_log.h"
+#include "crsf.h"
 #include "esp_timer.h"
+#include "net.h"
 #include "radio.h"
 #include "ui_p4.h"
 
@@ -441,6 +443,86 @@ static void b_show(const dash_values_t *v) {
     set_text(s_b.angle, buf);
 }
 
+// ---- over both: the car's battery and its laps (top left) ------------------
+// The battery comes from the car through the ELRS link (CRSF battery telemetry), so it shows without WiFi; the
+// laps come from the venue server (net_info).
+
+static struct {
+    lv_obj_t *batt, *batt_fill, *batt_nub, *batt_pct, *batt_v, *lap, *times;
+    int64_t at;
+} s_ov;
+
+static void lap_text(char *out, size_t n, int ms) {
+    if (ms <= 0) {
+        snprintf(out, n, "--");
+    } else if (ms < 60000) {
+        snprintf(out, n, "%d.%03d", ms / 1000, ms % 1000);
+    } else {
+        snprintf(out, n, "%d:%02d.%03d", ms / 60000, ms / 1000 % 60, ms % 1000);
+    }
+}
+
+static void ov_build(lv_obj_t *scr) {
+    lv_obj_t *b = box(scr, 24, 22, 44, 22, 4, 0x000000);
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    lv_obj_set_style_border_color(b, hex(0x8fa3b8), 0);
+    s_ov.batt = b;
+    s_ov.batt_nub = box(scr, 68, 29, 4, 8, 1, 0x8fa3b8);
+    s_ov.batt_fill = box(scr, 28, 26, 36, 14, 2, 0x2ee88a);
+    s_ov.batt_pct = text_at(scr, &cjk_24, 0xe8edf2, 84, 42, 80, LV_TEXT_ALIGN_LEFT);
+    s_ov.batt_v = text_at(scr, &cjk_16, 0x8fa3b8, 150, 40, 80, LV_TEXT_ALIGN_LEFT);
+    s_ov.lap = text_at(scr, &cjk_20, 0xe8edf2, 24, 82, 280, LV_TEXT_ALIGN_LEFT);
+    s_ov.times = text_at(scr, &cjk_16, 0x8fa3b8, 24, 108, 280, LV_TEXT_ALIGN_LEFT);
+}
+
+static void ov_show(void) {
+    int64_t now = esp_timer_get_time();
+    if (now - s_ov.at < 250000) {
+        return;
+    }
+    s_ov.at = now;
+    crsf_status_t cs = crsf_status();
+    bool bon = cs.batt && cs.vbat > 0.5f;
+    visible(s_ov.batt, bon);
+    visible(s_ov.batt_nub, bon);
+    visible(s_ov.batt_fill, bon);
+    visible(s_ov.batt_pct, bon);
+    visible(s_ov.batt_v, bon);
+    if (bon) {
+        int p = cs.bat_pct < 0 ? 0 : cs.bat_pct > 100 ? 100 : cs.bat_pct;
+        uint32_t c = p < 15 ? 0xff3a34 : p < 30 ? 0xffb224 : 0x2ee88a;
+        lv_obj_set_width(s_ov.batt_fill, p * 36 / 100 < 2 ? 2 : p * 36 / 100);
+        lv_obj_set_style_bg_color(s_ov.batt_fill, hex(c), 0);
+        char buf[24];
+        snprintf(buf, sizeof buf, "%d%%", p);
+        set_text(s_ov.batt_pct, buf);
+        lv_obj_set_style_text_color(s_ov.batt_pct, hex(p < 15 ? 0xff3a34 : 0xe8edf2), 0);
+        snprintf(buf, sizeof buf, "%.1fV", cs.vbat);
+        set_text(s_ov.batt_v, buf);
+    }
+    net_info_t in = net_info();
+    bool lon = in.valid && in.has_race;
+    visible(s_ov.lap, lon);
+    visible(s_ov.times, lon);
+    if (lon) {
+        char buf[96], last[16], best[16];
+        int k = snprintf(buf, sizeof buf, ui_tr(T_LAP_FMT), in.laps);
+        if (in.pos > 0) {
+            snprintf(buf + k, sizeof buf - k, "   ");
+            k += 3;
+            snprintf(buf + k, sizeof buf - k, ui_tr(T_POS_FMT), in.pos, in.of);
+        }
+        set_text(s_ov.lap, buf);
+        lap_text(last, sizeof last, in.last_ms);
+        lap_text(best, sizeof best, in.best_ms);
+        snprintf(buf, sizeof buf, "%s %s   %s %s", ui_tr(T_LAST), last, ui_tr(T_BEST), best);
+        set_text(s_ov.times, buf);
+        // the session's best lap is this car's: purple, as on the big screen
+        lv_obj_set_style_text_color(s_ov.times, hex(in.best_ms && in.best_ms == in.best_all_ms ? 0xb98cff : 0x8fa3b8), 0);
+    }
+}
+
 // ---- switching ---------------------------------------------------------------
 
 static const int DASH_NAMES[DASHES] = {T_DASH_A, T_DASH_B};
@@ -484,6 +566,7 @@ void dash_build(lv_obj_t *scr) {
         lv_obj_t *d = box(scr, 512 - DASHES * 10 + i * 20 + 5, 586, 8, 8, LV_RADIUS_CIRCLE, C_FAINT);
         s_dot[i] = d;
     }
+    ov_build(scr);
     s_toast = text_at(scr, &cjk_32, C_TEXT, 512, 120, 300, LV_TEXT_ALIGN_CENTER);
     visible(s_toast, false);
     lv_obj_add_event_cb(scr, on_gesture, LV_EVENT_GESTURE, NULL);
@@ -492,6 +575,7 @@ void dash_build(lv_obj_t *scr) {
 
 void dash_show(const dash_values_t *v) {
     s_dash[s_cur].show(v);
+    ov_show();
     if (s_toast_at >= 0 && esp_timer_get_time() - s_toast_at > TOAST_US) {
         visible(s_toast, false);
         s_toast_at = -1;

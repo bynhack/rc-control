@@ -66,6 +66,9 @@ The console is on the log port ("USB TO UART", 115200), one command per line:
 | `kind <0–3>` | The active car's radio: 0 ELRS, 1 4-in-1 serial, 2 4-in-1 PPM, 3 toy remote |
 | `dead <left> <right> <forward> <reverse>` | The active car's steering and throttle dead bands, in thousandths |
 | `scan` | List every address answering on the I2C bus. Normally only the touch panel (0x14 or 0x5D) and the DAC (0x60). Dozens of addresses mean something is dragging the bus, usually a loose or misplaced wire |
+| `id` | The device id (MAC) and version, for the server's provisioning page |
+| `net`, `net ssid <name>`, `net pass <password>`, `net server <IP[:port]>`, `net user <id>`, `net key <password>`, `net save`, `net clear` | Venue WiFi and server login (see Provisioning in server/README.md). The value is the rest of the line |
+| `elrs <menu name>` | Bench: run an ELRS module menu command, e.g. `elrs Enable Rx WiFi` |
 
 ## Tuning page
 

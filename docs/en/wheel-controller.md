@@ -56,3 +56,16 @@ The ESP-IDF component manager downloads LVGL and the Waveshare BSP on the first 
 2. Tap ⚙ at the top right of the screen. Under **Cars** (车辆), choose a car. Under **Radio** (发射设置), choose how that car is reached. The screen is in Chinese; the docs give each label in English with the Simplified Chinese on screen in brackets.
 3. Bind the receiver as described for that radio in [Radios](radios.md).
 4. Put the gearbox in N, release both pedals, and press **Start** to start the engine. Then [drive](driving.md).
+
+## Venue WiFi
+
+The board's ESP32-C6 does the WiFi, so the controller shows up on the venue server's fleet page as a driver station. Driving never depends on it: with the WiFi or the server down, the car still drives.
+
+- **First time**: no computer needed. Join the venue WiFi on the screen; the P4 finds the server by itself (a UDP broadcast) and the WiFi panel shows 到车队管理页接受这台 P4，代码 1234. On the fleet page, under 等待加入的 P4, check the code matches and press 接受: it comes online as a driver station. USB provisioning still works too (`/provision`, see [server/README.md](../../server/README.md)).
+- **Server not found** (the network blocks broadcast, or the Mac's firewall drops UDP 41883): WiFi 设置 → 服务器地址, type the Mac's IP. Leave it empty to go back to finding it by itself.
+- Deleting the P4 on the fleet page voids its login; it then asks to join again.
+- **Changing the WiFi**: on the screen. ⚙ → Status (状态信息), the WiFi panel at the bottom → WiFi 设置. Pick a network and type the password on the screen keyboard. 2.4 GHz only.
+- The WiFi panel shows whether the WiFi and the venue server are connected.
+- **Changing the transmitter's binding phrase**: press 写入发射端 on the station's row on the fleet page. Over the ELRS parameter protocol (the one the radio's Lua menu uses) the P4 tells the module to start its WiFi, leaves the venue WiFi to join it, writes the UID and restarts the module, then joins it again to check the UID it now uses: about 30 s. The engine must be off.
+- When a car changes station, the server may ask this P4 to send the car's receiver Enable Rx WiFi, so the car needs no power cycle.
+- The C6 runs its factory esp-hosted firmware, so the host side is pinned to esp_hosted 1.4.* and esp_wifi_remote 1.2.5 (the same as Waveshare's own example). Newer versions report "major version mismatch" and the WiFi doesn't connect.

@@ -1,6 +1,11 @@
 dependencies:
-  idf: ">=5.1"
+  idf: '>=5.1'
   # Waveshare 7B board support (EK79007 1024x600 MIPI-DSI panel, GT911
   # touch, backlight) on its LVGL adapter.
-  waveshare/esp32_p4_wifi6_touch_lcd_7b: "==3.0.1"
-  lvgl/lvgl: "==9.5.0"
+  waveshare/esp32_p4_wifi6_touch_lcd_7b: ==3.0.1
+  lvgl/lvgl: ==9.5.0
+  # WiFi through the board's ESP32-C6 (net.c). Pinned to what Waveshare's own
+  # 05_wifistation example uses, to match the C6's factory esp-hosted firmware:
+  # esp_hosted 3.x reports "coprocessor=0.0.0, major version mismatch" with it.
+  espressif/esp_wifi_remote: ==1.2.5
+  espressif/esp_hosted: 1.4.*

@@ -66,6 +66,9 @@ T300RS 照 Linux 的 hid-thrustmaster 和 hid-tmff2 做。刚插上时它是 `04
 | `kind <0–3>` | 当前那台车的发射方式：0 ELRS、1 四合一串口、2 四合一 PPM、3 遥控器主板 |
 | `dead <左> <右> <前进> <倒车>` | 当前那台车的方向和油门死区，千分比 |
 | `scan` | 列出 I2C 上所有有回应的地址。正常只有触控（0x14 或 0x5D）和 DAC（0x60）；出现几十个地址，表示有东西拖住总线，通常是线松了或插错 |
+| `id` | 设备 id（MAC）和版本，服务器的布建页用 |
+| `net`、`net ssid <名称>`、`net pass <密码>`、`net server <IP[:端口]>`、`net user <id>`、`net key <密码>`、`net save`、`net clear` | 场馆 WiFi 和服务器登录（见 server/README.md 的布建）。值是整行剩下的部分 |
+| `elrs <菜单名称>` | 台架用：对 ELRS 模块执行一个菜单指令，例如 `elrs Enable Rx WiFi` |
 
 ## 调试页面
 

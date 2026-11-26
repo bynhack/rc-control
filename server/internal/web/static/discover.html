@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发现 · 车队管理</title>
+<link rel="stylesheet" href="/static/admin.css">
+<link rel="stylesheet" href="/static/fleet.css">
+</head>
+<body>
+<main class="fl">
+  <p class="intro">在场馆 WiFi 上、还不在车队里的车和 P4，会自己找到服务器，出现在这里。
+    <b>P4</b>：核对卡片上的代码和 P4 屏幕上的一样再添加。<b>车</b>：认设备 id（车上 USB 口旁的 MAC，或用 USB 布建时页面显示的 id）。
+    从没设过 WiFi 的车，要先用 <a href="/provision">USB 布建</a> 一次；P4 在触屏上设 WiFi 就好。</p>
+  <div class="cards" id="list"></div>
+  <div class="err" id="err"></div>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/fleet.js"></script>
+<script>
+'use strict';
+F.nav('discover');
+
+function card(p) {
+  const car = p.kind === 'car';
+  const title = car ? '车' : 'P4 驾驶台';
+  return `<div class="dcard" data-id="${p.id}">
+    <div class="head"><span class="dot on"></span><h2>${title}</h2>
+      <span class="sp"></span>${p.known ? F.pill('曾在车队里', 'work') : F.pill('新设备')}</div>
+    <div class="sub2 num">${p.id} · ${F.esc(p.fw)} · ${F.esc(p.ip)} · ${F.ago(p.at_ms)}发现</div>
+    <div class="rows">
+      ${car ? '' : `<div class="row2"><div class="k">屏幕上的代码</div><div class="code num">${F.esc(p.code)}</div></div>`}
+      ${p.known ? '<div class="row2"><div class="k">说明</div><div class="hint">这台以前加过，后来被删掉或登录失效了。添加后会给它新的登录。</div></div>' : ''}
+    </div>
+    <div class="foot">
+      ${p.accepted ? F.pill('已添加，等它连上', 'work') : `<label class="inline">名称<input data-f="name" placeholder="${car ? '给车起个名字' : '自动'}" style="width:140px"></label>
+        <span class="sp"></span><button class="sm primary" data-act="accept">添加</button><button class="sm" data-act="reject">忽略</button>`}
+    </div></div>`;
+}
+
+function render(snap) {
+  const f = document.activeElement;
+  if (f && F.$('list').contains(f) && f.tagName === 'INPUT') return;
+  const list = (snap.pending || []).sort((a, b) => a.at_ms - b.at_ms);
+  F.$('list').innerHTML = list.length ? list.map(card).join('') : '<div class="empty">现在没有等待加入的设备</div>';
+}
+
+F.$('list').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const c = b.closest('.dcard'), id = c.dataset.id;
+  F.err('err');
+  try {
+    if (b.dataset.act === 'accept') await F.api('POST', `/api/enroll/${id}/accept`, { name: c.querySelector('[data-f=name]').value });
+    else await F.api('DELETE', `/api/enroll/${id}`);
+  } catch (err) { F.err('err', err); }
+});
+
+F.follow(render);
+</script>
+</body>
+</html>

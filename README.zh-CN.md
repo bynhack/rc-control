@@ -49,12 +49,14 @@ firmware/
     main/               固件源码
     tools/              remote_tune.html，Web Serial 调试页面
     design/             仪表盘的美术稿
+  car/                  X2201 主板（ESP32-S3 SuperMini）
   lap-arch/             终点计圈拱门（ESP32-C3）
   transponder/          没有主板的车用的红外计圈应答器（CH32V003）
 hardware/               电路板（KiCad，用 Python 生成）
   PLAN.md               X2201 已确认的硬件方案
   x2201-mainboard/      X2201 主板
   transponder/          应答器小板
+server/                 场馆服务器：计圈、场次、大屏（Go）
 cad/                    3D 打印件（Python，manifold3d）
 docs/                   三种语言的文档
 ```
@@ -74,6 +76,7 @@ docs/                   三种语言的文档
 | ESP-IDF usb_host_hid（加了中断 OUT 报告） | `firmware/wheel-controller/components/usb_host_hid` | Apache-2.0 |
 | ESP-IDF、LVGL、微雪 BSP 等组件 | 由 ESP-IDF 组件管理器下载 | Apache-2.0 / MIT 等 |
 | Noto Sans SC、Saira、Barlow Condensed（生成的点阵字形） | `firmware/wheel-controller/main/fonts` | SIL Open Font License 1.1 |
+| Barlow Condensed（大屏的网页字体） | `server/internal/web/static/fonts` | SIL Open Font License 1.1 |
 
 MOZA、Thrustmaster、ExpressLRS、微雪等名称只用来说明兼容的硬件，跟本项目没有关系。
 

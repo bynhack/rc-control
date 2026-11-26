@@ -1,6 +1,8 @@
 // Console on the SuperMini's USB (USB-Serial/JTAG), one command per line. `help` lists them.
 #include "car.h"
 #include "settings.h"
+#include "elrs.h"
+#include "net.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,11 +37,26 @@ static void status(void)
 static void help(void)
 {
     printf("status | watch [s] | car <1-15> | limit <0-100> | gyro <0-100> | gyrorev <0|1> | motorrev <0|1>\n"
-           "steerrev <0|1> | ir <0|1> | vtx <0|1> | cutoff <mV> | off | reboot | version\n");
+           "steerrev <0|1> | ir <0|1> | vtx <0|1> | cutoff <mV> | off | reboot | version\n"
+           "id | net [ssid|pass|server|user|key <value> | save | clear]\n"
+           "elrs scan | elrs get [/path] | elrs crsf | elrs uid <a,b,c,d,e,f>\n");
 }
 
 static void run(char *line)
 {
+    // `net <key> <value>`: the value is the rest of the line (a WiFi name may have spaces)
+    if (!strncmp(line, "net", 3) && (line[3] == 0 || line[3] == ' ')) {
+        char *sub = line[3] ? line + 4 : NULL;
+        char *rest = sub ? strchr(sub, ' ') : NULL;
+        if (rest)
+            *rest++ = 0;
+        net_console(sub && *sub ? sub : NULL, rest);
+        return;
+    }
+    if (!strcmp(line, "id")) {
+        net_print_id();
+        return;
+    }
     char *cmd = strtok(line, " \t");
     if (!cmd)
         return;
@@ -80,6 +97,8 @@ static void run(char *line)
         power_off();
     else if (!strcmp(cmd, "reboot"))
         esp_restart();
+    else if (!strcmp(cmd, "elrs"))
+        elrs_cmd(arg, strtok(NULL, " \t")), save = false;
     else if (!strcmp(cmd, "version"))
         printf("%s %s\n", esp_app_get_description()->project_name, esp_app_get_description()->version), save = false;
     else {
@@ -94,7 +113,7 @@ static void run(char *line)
 
 static void console_task(void *arg)
 {
-    char line[64];
+    char line[200];
     int n = 0;
     for (;;) {
         uint8_t c;
@@ -118,5 +137,5 @@ void console_task_start(void)
         return;
     usb_serial_jtag_vfs_use_driver();
     setvbuf(stdout, NULL, _IONBF, 0);
-    xTaskCreatePinnedToCore(console_task, "console", 4096, NULL, 1, NULL, 0);
+    xTaskCreatePinnedToCore(console_task, "console", 8192, NULL, 1, NULL, 0);
 }

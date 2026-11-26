@@ -27,7 +27,7 @@ idf.py build
 idf.py -p /dev/cu.usbmodemXXXX flash
 ```
 
-分區表（`partitions.csv`）照平台計畫：兩個 1.94 MB 的 OTA 程式區加當機紀錄。開機程式已經開了 OTA 回滾。韌體目前約 300 KB。
+分區表（`partitions.csv`）照平台計畫：兩個 1.94 MB 的 OTA 程式區加當機紀錄。開機程式已經開了 OTA 回滾。韌體目前約 940 KB（加了 WiFi、MQTT、HTTP）。
 
 ## USB 串口指令
 
@@ -44,8 +44,25 @@ idf.py -p /dev/cu.usbmodemXXXX flash
 | `ir <0\|1>`、`vtx <0\|1>` | 紅外、圖傳電源開關 |
 | `cutoff <mV>` | 斷電電壓（整包，預設 6000 = 每顆 3.0 V） |
 | `off`、`reboot`、`version` | 關機、重開機、版本 |
+| `id` | 裝置 id（MAC）和版本，布建頁用 |
+| `net` | 場館網路狀態：WiFi、IP、伺服器、MQTT |
+| `net ssid <名稱>`、`net pass <密碼>`、`net server <IP[:埠]>`、`net user <id>`、`net key <密碼>` | 場館 WiFi 和伺服器登入。值是整行剩下的部分，可以有空格 |
+| `net save`、`net clear` | 存進 NVS 並重開機連線；清掉網路設定 |
+| `elrs scan` | 掃描 WiFi，列出接收機熱點 |
+| `elrs get [/路徑]` | 連上接收機熱點，讀它的網頁（預設 `/config`） |
+| `elrs crsf` | 把接收機的兩個 UART 腳從 PWM 改成 CRSF 串口，UID 不變 |
+| `elrs uid <a,b,c,d,e,f>` | 寫入接收機 UID（同時確保 CRSF 輸出）|
 
 設定會存進 NVS，重開機後還在。
+
+網路設定通常不用手打：用伺服器的 `/provision` 頁（見 server/README.md）經 USB 寫進去。
+
+## 場館網路和配對（net.c、elrs.c）
+
+- 布建後，車開機就連場館 WiFi 和伺服器的 MQTT（`rc/dev/<MAC>/...`），每秒回報電量、訊號、車號、限速、接收機 UID。伺服器可以改車號和限速、重開機、配對。開車只走 ELRS，WiFi 斷了不影響。
+- **配對**：伺服器送來駕駛台的 UID。車在場館 WiFi 上掃描，等接收機開熱點（`ExpressLRS RX`，密碼 `expresslrs`），挑訊號最強的（自己的接收機在幾公分外，約 −43 dBm）並鎖定 BSSID，暫時離開場館 WiFi 連上去，POST `/config` 寫入 UID 並把兩個 UART 腳設成 CRSF，讀回核對，叫接收機重開，再回場館 WiFi 回報。連不上熱點時（實測過一次 reason 36，馬上再試就好）會回去重新掃描再試，同一次配對最多 4 次、180 秒內。
+- **接收機什麼時候開熱點**（ELRS 3.6 原始碼確認）：只有在**這次上電後還沒連上過遙控器**、斷線約 60 秒時才會自己開。連上過一次就不會再開，要重新上電，或從遙控器的 ELRS 選單對接收機選 Enable Rx WiFi。接收機從 CRSF 串口這邊只收綁定、燒錄、模型配對、裝置查詢，沒有開 WiFi 的指令。所以伺服器配對時，如果車還連著一個 P4 在線的駕駛台，會先叫那台 P4 對接收機下 Enable Rx WiFi，車不用重新上電；原來的駕駛台不在線時，才要車重新上電（例如換電池時）。
+- 2026-11-26 實測（4 號車、BETAFPV Lite RX、ELRS 3.6.2）：車剛上電時配對到駕駛台 1，70 秒完成；接著配回原來的 UID，65 秒完成（接收機寫入後會重開，所以下一次配對不用再上電）。同一天由駕駛台 1 的 P4 叫接收機開 WiFi，車沒重新上電，換到測試台 25 秒完成。
 
 ## 已燒錄的 SuperMini（2026-11-20）
 

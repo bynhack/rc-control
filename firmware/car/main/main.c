@@ -1,8 +1,10 @@
 // X2201 car main board (hardware/x2201-mainboard), ESP32-S3 SuperMini.
 // CRSF from the EP2 drives the servo and the DRV8874; the IR LED sends the car number to the lap arch; the
-// battery comes back to the wheel over CRSF. WiFi, MQTT and OTA come next (docs/platform-plan.md, stage 3, 4).
+// battery comes back to the wheel over CRSF. WiFi + MQTT to the venue server in net.c; OTA comes next
+// (docs/platform-plan.md, stage 3, 4).
 #include "car.h"
 #include "settings.h"
+#include "net.h"
 
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -42,6 +44,7 @@ void app_main(void)
     power_task_start();
     led_task_start();
     console_task_start();
+    net_start();  // venue WiFi + MQTT, once provisioned
 
     const esp_app_desc_t *d = esp_app_get_description();
     ESP_LOGI(TAG, "%s %s, car %d, battery %.2f V", d->project_name, d->version, g_set.car_no, v);

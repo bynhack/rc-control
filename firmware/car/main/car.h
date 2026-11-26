@@ -66,6 +66,7 @@ void drive_init(void);
 void drive_task_start(void);
 void battery_init(void);
 float battery_read_now(void);   // one raw reading, volts
+uint8_t battery_percent(float v);  // charge estimate, also sent to the handset (CRSF battery telemetry)
 void battery_task_start(void);
 void ir_init(void);
 void imu_init(void);

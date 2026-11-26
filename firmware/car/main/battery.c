@@ -35,7 +35,7 @@ float battery_read_now(void)
     return sum / 8 / 1000.0f * DIVIDER;
 }
 
-static uint8_t percent(float v)
+uint8_t battery_percent(float v)
 {
     // 2S Li-ion/LiPo under light load: 6.4 V empty .. 8.4 V full, roughly linear in between
     float p = (v - 6.4f) / 2.0f * 100.0f;
@@ -71,7 +71,7 @@ static void battery_task(void *arg)
             }
         }
         if (++tick % 4 == 0 && present)
-            crsf_send_battery(g_car.vbat, percent(g_car.vbat));
+            crsf_send_battery(g_car.vbat, battery_percent(g_car.vbat));
     }
 }
 

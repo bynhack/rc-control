@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 *.bak
 .venv/
+
+# venue server: the database never goes in the repo
+*.db
+*.db-wal
+*.db-shm

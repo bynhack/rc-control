@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>驾驶台 · 车队管理</title>
+<link rel="stylesheet" href="/static/admin.css">
+<link rel="stylesheet" href="/static/fleet.css">
+</head>
+<body>
+<main class="fl">
+  <p class="intro">每个驾驶台是一台 P4 加它的 ELRS 发射端。每个驾驶台要有<b>各不相同</b>的绑定短语。改短语后，P4 要把它写进自己的发射端（约 30 秒）；还在旧短语上、而且现在有信号的车，会先被自动改到新短语。短语也可以在 P4 的触屏上改。</p>
+  <div class="cards" id="stations"></div>
+  <div class="err" id="err"></div>
+  <div class="card" style="margin-top:20px">
+    <div class="hd"><h2 id="formTitle">新增驾驶台</h2><span class="sp"></span><span class="muted" style="font-size:12px">P4 加入时会自动建好它的驾驶台</span></div>
+    <div class="sec">
+      <form id="form" class="inline">
+        <label>名称<input name="name" placeholder="例如 驾驶台 1" required></label>
+        <label>赛道<input name="track" type="number" min="1" value="1"></label>
+        <label>绑定短语<input name="phrase" autocomplete="off" placeholder="各驾驶台不同；也可以填 6 个数字的 UID"></label>
+        <div class="btns"><button class="primary">保存</button><button type="button" id="cancel" hidden>取消</button></div>
+      </form>
+      <div class="err" id="formErr"></div>
+    </div>
+  </div>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/fleet.js"></script>
+<script>
+'use strict';
+F.nav('stations');
+let editing = 0;
+
+// whether the P4's transmitter holds this station's phrase
+function txState(s) {
+  if (!s.wheel) return '';
+  if (!s.uid) return '<span class="muted">还没设短语</span>';
+  if (s.tx_match === true) return F.pill('已同步', 'ok') + '<div class="hint">P4 的发射端用的就是这个短语</div>';
+  if (s.tx_match === false) return F.pill('未同步', 'bad') + '<div class="hint bad">P4 的发射端还是旧短语：按「写入发射端」</div>';
+  return '<span class="muted">P4 还没回报发射端用的短语</span>';
+}
+
+function p4Row(s) {
+  if (!s.wheel) return '<span class="muted">没有 P4</span>';
+  const d = F.device(s.wheel), w = s.wheel_state;
+  if (!s.wheel_online || !w) return `<span class="muted">离线 · ${d ? F.ago(d.last_seen_ms) : ''}</span>`;
+  return `选车 <b>${w.car}${w.car_name ? ' · ' + F.esc(w.car_name) : ''}</b> · ${w.wheel ? '方向盘已接' : '<span class="muted">方向盘未接</span>'}${w.engine ? ' · <b>引擎开</b>' : ''}`;
+}
+
+function stationCard(s) {
+  const w = s.wheel_state || {};
+  const on = s.wheel_online && s.wheel_state;
+  const job = s.job;
+  const link = !on ? '<div class="v">—</div>' : w.radio !== 'ELRS' ? `<div class="v">${F.esc(w.radio)}</div>`
+    : !w.module ? '<div class="v warn">没有模块</div>'
+    : w.link ? `<div class="v num ${w.lq < 70 ? 'warn' : ''}">${w.lq}%<small>${w.rssi} dBm</small></div>${F.bar(w.lq / 100)}`
+    : '<div class="v bad">没连上车</div>' + F.bar(0);
+  const cars = s.cars.map(id => { const d = F.device(id); return d ? `<b>${F.esc(F.name(d))}</b>${d.online ? '' : ' <span class="muted">离线</span>'}` : id; }).join('、');
+  return `<div class="dcard ${s.wheel && !s.wheel_online ? 'off' : ''}" data-sid="${s.id}">
+    <div class="head"><span class="dot ${s.wheel_online ? 'on' : ''}"></span><h2>${F.esc(s.name)}</h2><span class="pill">赛道 ${s.track}</span><span class="sp"></span>
+      ${s.wheel ? (s.wheel_online ? F.pill('P4 在线', 'ok') : F.pill('P4 离线')) : F.pill('没有 P4')}</div>
+    <div class="sub2 num">${s.wheel ? 'P4 ' + s.wheel : ''}${on ? ' · 开机 ' + F.dur(w.up_s) : ''}</div>
+    <div class="stats"><div class="stat"><div class="k">跟车的信号</div>${link}</div>
+      <div class="stat"><div class="k">场馆 WiFi</div><div class="v num">${on ? (w.wifi_rssi || '—') : '—'}<small>dBm</small></div></div>
+      <div class="stat"><div class="k">配对的车</div><div class="v" style="font-size:15px">${cars || '<span class="muted">—</span>'}</div></div></div>
+    <div class="rows">
+      <div class="row2"><div class="k">P4</div><div>${p4Row(s)}</div></div>
+      <div class="row2"><div class="k">绑定短语</div><div>${s.phrase ? '<b>' + F.esc(s.phrase) + '</b>' : '<span class="muted">没有</span>'} ${s.uid ? '<span class="uid num">UID ' + s.uid.join(',') + '</span>' : ''}</div></div>
+      ${s.wheel ? `<div class="row2"><div class="k">发射端</div><div>${txState(s)}</div></div>` : ''}
+      ${job ? `<div class="row2"><div class="k">写入发射端</div><div>${F.pill({ ok: '完成', failed: '失败', working: '进行中' }[job.state], { ok: 'ok', failed: 'bad', working: 'work' }[job.state])}<div class="hint">${F.esc(job.msg)}</div></div></div>` : ''}
+    </div>
+    <div class="foot">
+      ${s.wheel ? `<button class="sm primary" data-act="write" ${s.wheel_online && s.uid && !(job && job.state === 'working') ? '' : 'disabled'}>写入发射端</button>
+        <button class="sm" data-act="reboot" ${s.wheel_online ? '' : 'disabled'}>重启 P4</button>` : ''}
+      <span class="sp"></span>
+      <button class="sm" data-act="edit">编辑</button>
+      ${s.wheel ? '<button class="sm danger" data-act="delp4">删除 P4</button>' : ''}
+      <button class="sm danger" data-act="delete">删除驾驶台</button>
+    </div></div>`;
+}
+
+function render(snap) {
+  const list = [...snap.stations].sort((a, b) => (b.wheel_online - a.wheel_online) || a.id - b.id);
+  F.$('stations').innerHTML = list.length ? list.map(stationCard).join('')
+    : '<div class="empty">还没有驾驶台。P4 在触屏上连好 WiFi 后，会出现在「发现」里；添加后就有它的驾驶台。</div>';
+}
+
+async function writeTX(s, saved) {
+  if (!confirm(`${saved ? '短语已保存。现在' : ''}把「${s.name}」的短语写进它 P4 的 ELRS 发射端？\n\nP4 要熄火；写入并核对时 P4 会离线约 30 秒。\n还在旧短语上、现在有信号的车，会先自动改到新短语；没信号的车之后要重新配对。`)) return false;
+  await F.api('POST', `/api/stations/${s.id}/write_tx`);
+  return true;
+}
+
+F.$('stations').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const s = F.station(+b.closest('.dcard').dataset.sid);
+  F.err('err');
+  try {
+    switch (b.dataset.act) {
+    case 'write': await writeTX(s); break;
+    case 'reboot': await F.api('POST', `/api/devices/${s.wheel}/reboot`); break;
+    case 'edit': {
+      editing = s.id;
+      const f = F.$('form');
+      f.name.value = s.name; f.track.value = s.track; f.phrase.value = s.phrase;
+      F.$('formTitle').textContent = '编辑 ' + s.name;
+      F.$('cancel').hidden = false;
+      f.scrollIntoView({ behavior: 'smooth' });
+      f.phrase.focus();
+      break;
+    }
+    case 'delp4':
+      if (confirm(`删除这台 P4？它的登录会失效；P4 开着的话会出现在「发现」里，重新添加就好。`)) await F.api('DELETE', `/api/devices/${s.wheel}`);
+      break;
+    case 'delete':
+      if (confirm(`删除驾驶台 ${s.name}？${s.wheel ? '它的 P4 下次上线时会自动再建一个驾驶台。' : ''}`)) await F.api('DELETE', `/api/stations/${s.id}`);
+      break;
+    }
+  } catch (err) { F.err('err', err); }
+});
+
+function resetForm() {
+  editing = 0;
+  F.$('form').reset();
+  F.$('formTitle').textContent = '新增驾驶台';
+  F.$('cancel').hidden = true;
+}
+F.$('cancel').onclick = resetForm;
+
+F.$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  F.err('formErr');
+  try {
+    const old = editing && F.station(editing);
+    const body = { name: f.name.value, track: +f.track.value || 1, phrase: f.phrase.value };
+    const st = await F.api(editing ? 'PUT' : 'POST', editing ? `/api/stations/${editing}` : '/api/stations', body);
+    resetForm();
+    if (old && old.wheel && st.phrase && st.phrase !== old.phrase) {
+      if (!old.wheel_online) F.err('formErr', `已保存。${old.name} 的 P4 不在线：上线后按「写入发射端」。`);
+      else if (!await writeTX({ ...old, phrase: st.phrase }, true)) F.err('formErr', '已保存，发射端还是旧短语：要用时按「写入发射端」。');
+    }
+  } catch (err) { F.err('formErr', err); }
+});
+
+F.follow(render);
+</script>
+</body>
+</html>

@@ -21,6 +21,7 @@
 
 #include "bsp/display.h"
 #include "bsp/esp-bsp.h"
+#include "bsp/touch.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "ffb.h"
@@ -29,6 +30,7 @@
 #include "dash_p4.h"
 #include "ui_p4.h"
 #include "sound.h"
+#include "net.h"
 
 static const char *TAG = "display";
 
@@ -128,6 +130,54 @@ static const char *const TEXT[T_COUNT][2] = {
     [T_DASH_A] = {"曜石", "曜石"},
     [T_DASH_B] = {"碳纤", "碳纖"},
     [T_CAP_SPEED] = {"km/h", "km/h"},
+    [T_WIFI_SET] = {"WiFi 设置", "WiFi 設定"},
+    [T_WIFI_PICK] = {"选择 WiFi", "選擇 WiFi"},
+    [T_WIFI_SCAN] = {"重新扫描", "重新掃描"},
+    [T_WIFI_SCANNING] = {"扫描中…", "掃描中…"},
+    [T_WIFI_NONE] = {"没有找到 WiFi", "沒有找到 WiFi"},
+    [T_WIFI_PASS_FMT] = {"输入 %s 的密码", "輸入 %s 的密碼"},
+    [T_CANCEL] = {"取消", "取消"},
+    [T_WIFI_UNSET] = {"WiFi 未设定", "WiFi 未設定"},
+    [T_WIFI_CONNECTING_FMT] = {"WiFi 连线中：%s", "WiFi 連線中：%s"},
+    [T_WIFI_FAILED_FMT] = {"WiFi 连不上 %s（重试中）", "WiFi 連不上 %s（重試中）"},
+    [T_WIFI_BADPASS_FMT] = {"WiFi 连不上 %s：密码不对？（重试中）", "WiFi 連不上 %s：密碼不對？（重試中）"},
+    [T_WIFI_NOAP_FMT] = {"WiFi 找不到 %s（重试中）", "WiFi 找不到 %s（重試中）"},
+    [T_WIFI_UP_FMT] = {"WiFi 已连线 %s   %s", "WiFi 已連線 %s   %s"},
+    [T_WIFI_NO_C6] = {"WiFi 芯片（ESP32-C6）没有回应", "WiFi 晶片（ESP32-C6）沒有回應"},
+    [T_SRV_UP] = {"场馆服务器 已连线", "場館伺服器 已連線"},
+    [T_SRV_DOWN] = {"场馆服务器 未连线", "場館伺服器 未連線"},
+    [T_SRV_UNSET] = {"场馆服务器：连上 WiFi 后会自动寻找", "場館伺服器：連上 WiFi 後會自動尋找"},
+    [T_SRV_FINDING] = {"场馆服务器：寻找中…", "場館伺服器：尋找中…"},
+    [T_SRV_NOTFOUND] = {"找不到场馆服务器：在 WiFi 设置里填它的地址", "找不到場館伺服器：在 WiFi 設定裡填它的地址"},
+    [T_SRV_PENDING_FMT] = {"到车队管理页接受这台 P4，代码 %s", "到車隊管理頁接受這台 P4，代碼 %s"},
+    [T_SRV_ADDR] = {"服务器地址", "伺服器地址"},
+    [T_BIND_OPEN] = {"绑定", "綁定"},
+    [T_BIND_TITLE] = {"驾驶台绑定", "駕駛台綁定"},
+    [T_BIND_CHANGE] = {"修改短语", "修改短語"},
+    [T_BIND_INPUT] = {"输入新的绑定短语（各驾驶台不同，用英文字母和数字）", "輸入新的綁定短語（各駕駛台不同，用英文字母和數字）"},
+    [T_BIND_STATION_FMT] = {"驾驶台：%s", "駕駛台：%s"},
+    [T_BIND_PHRASE_FMT] = {"绑定短语：%s", "綁定短語：%s"},
+    [T_BIND_NONE] = {"还没设", "還沒設"},
+    [T_BIND_TX_OK] = {"发射端：已同步", "發射端：已同步"},
+    [T_BIND_TX_OLD] = {"发射端：还是旧短语", "發射端：還是舊短語"},
+    [T_BIND_TX_UNKNOWN] = {"发射端：未知", "發射端：未知"},
+    [T_BIND_CAR_FMT] = {"配对的车：%s（%s）", "配對的車：%s（%s）"},
+    [T_BIND_NOCAR] = {"配对的车：没有", "配對的車：沒有"},
+    [T_BIND_OFFLINE] = {"没连上场馆服务器：改短语只会写进这台的发射端，连上后再告诉服务器",
+                        "沒連上場館伺服器：改短語只會寫進這台的發射端，連上後再告訴伺服器"},
+    [T_BIND_WORKING_FMT] = {"写入中：%s", "寫入中：%s"},
+    [T_BIND_OK_FMT] = {"完成：%s", "完成：%s"},
+    [T_BIND_FAIL_FMT] = {"失败：%s", "失敗：%s"},
+    [T_ONLINE] = {"在线", "在線"},
+    [T_OFFLINE] = {"离线", "離線"},
+    [T_BACK] = {"返回", "返回"},
+    [T_LAP_FMT] = {"第 %d 圈", "第 %d 圈"},
+    [T_POS_FMT] = {"名次 %d/%d", "名次 %d/%d"},
+    [T_LAST] = {"上圈", "上圈"},
+    [T_BEST] = {"最快", "最快"},
+    [T_SRV_ADDR_TITLE] = {"场馆服务器地址（电脑的 IP），空白 = 自动寻找", "場館伺服器地址（電腦的 IP），空白 = 自動尋找"},
+    [T_WIFI_HINT] = {"只能连 2.4 GHz 的 WiFi。点一个网络，输入密码后按键盘上的 " LV_SYMBOL_OK "。",
+                     "只能連 2.4 GHz 的 WiFi。點一個網路，輸入密碼後按鍵盤上的 " LV_SYMBOL_OK "。"},
     [T_TAB_DRIVE] = {"驾驶设置", "駕駛設定"},
     [T_FFB] = {"方向盘力回馈", "方向盤力回饋"},
     [T_FLIP] = {"屏幕方向", "螢幕方向"},
@@ -591,6 +641,300 @@ static void build_top(lv_obj_t *scr) {
     lv_obj_set_pos(s_car_top, 1024 - M - 64 - 12 - 200, 24);
 }
 
+// ---- WiFi on the screen (net.h) ------------------------------------------------
+// A list from a scan, then the keyboard for the password. Once on the WiFi,
+// net.c finds the server and asks to join; the server's address can also be
+// typed in here (the same keyboard, number mode) if the network blocks that.
+
+static lv_obj_t *setup_label(lv_obj_t *p, int x, int y, int id);
+static lv_obj_t *s_net_label, *s_srv_label;
+static lv_obj_t *s_wifi_box, *s_wifi_msg, *s_wifi_btn[NET_MAX_APS], *s_wifi_lbl[NET_MAX_APS];
+static lv_obj_t *s_pass_box, *s_pass_title, *s_pass_ta, *s_pass_kb;
+static bool s_pass_server; // the keyboard is for the server's address, not a WiFi password
+static bool s_pass_phrase; // ... or for the binding phrase
+static lv_obj_t *s_bind_box, *s_bind_lbl[5];
+static net_ap_t s_wifi_aps[NET_MAX_APS];
+static int s_wifi_count = -1;
+static char s_pass_ssid[33];
+
+static void wifi_join_open(const net_ap_t *ap) {
+    if (!ap->secure) {
+        net_join(ap->ssid, "");
+        lv_obj_add_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    strlcpy(s_pass_ssid, ap->ssid, sizeof s_pass_ssid);
+    char buf[96];
+    snprintf(buf, sizeof buf, tr(T_WIFI_PASS_FMT), ap->ssid);
+    lv_label_set_text(s_pass_title, buf);
+    s_pass_server = s_pass_phrase = false;
+    lv_textarea_set_password_mode(s_pass_ta, true);
+    lv_keyboard_set_mode(s_pass_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+    lv_textarea_set_text(s_pass_ta, "");
+    lv_obj_remove_flag(s_pass_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_server_addr(lv_event_t *e) {
+    lv_label_set_text(s_pass_title, tr(T_SRV_ADDR_TITLE));
+    s_pass_server = true;
+    s_pass_phrase = false;
+    lv_textarea_set_password_mode(s_pass_ta, false);
+    lv_keyboard_set_mode(s_pass_kb, LV_KEYBOARD_MODE_NUMBER);
+    lv_textarea_set_text(s_pass_ta, net_status().host);
+    lv_obj_remove_flag(s_pass_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_wifi_pick(lv_event_t *e) {
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < s_wifi_count) {
+        wifi_join_open(&s_wifi_aps[i]);
+    }
+}
+
+static void on_pass_done(lv_event_t *e) {
+    if (lv_event_get_code(e) == LV_EVENT_READY) {
+        if (s_pass_phrase) {
+            net_set_phrase(lv_textarea_get_text(s_pass_ta));
+        } else if (s_pass_server) {
+            net_set_server(lv_textarea_get_text(s_pass_ta));
+        } else {
+            net_join(s_pass_ssid, lv_textarea_get_text(s_pass_ta));
+        }
+        if (!s_pass_phrase) {
+            lv_obj_add_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (s_pass_phrase) { // back to the binding page; the keyboard lives in the WiFi box
+        lv_obj_add_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN);
+        s_pass_phrase = false;
+    }
+    lv_textarea_set_text(s_pass_ta, ""); // don't keep the password on screen
+    lv_obj_add_flag(s_pass_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_wifi_scan(lv_event_t *e) {
+    s_wifi_count = -1;
+    net_scan();
+}
+
+static void on_wifi_open(lv_event_t *e) {
+    lv_obj_remove_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN);
+    on_wifi_scan(e);
+}
+
+static void on_wifi_close(lv_event_t *e) {
+    lv_obj_add_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+// ---- the station's binding (net_info: from the server) ----
+
+static void on_bind_open(lv_event_t *e) { lv_obj_remove_flag(s_bind_box, LV_OBJ_FLAG_HIDDEN); }
+static void on_bind_close(lv_event_t *e) { lv_obj_add_flag(s_bind_box, LV_OBJ_FLAG_HIDDEN); }
+
+static void on_bind_change(lv_event_t *e) {
+    lv_label_set_text(s_pass_title, tr(T_BIND_INPUT));
+    s_pass_phrase = true;
+    s_pass_server = false;
+    lv_textarea_set_password_mode(s_pass_ta, false);
+    lv_keyboard_set_mode(s_pass_kb, LV_KEYBOARD_MODE_TEXT_LOWER);
+    lv_textarea_set_text(s_pass_ta, net_info().phrase);
+    lv_obj_remove_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN); // the keyboard covers the network list
+    lv_obj_remove_flag(s_pass_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Before build_wifi: the WiFi box (and its keyboard) must draw over this page.
+static void build_bind(lv_obj_t *t) {
+    s_bind_box = lv_obj_create(t);
+    lv_obj_remove_style_all(s_bind_box);
+    lv_obj_set_size(s_bind_box, 1024, 600 - 70);
+    lv_obj_set_pos(s_bind_box, 0, 70);
+    lv_obj_set_style_bg_color(s_bind_box, hex(C_BG), 0);
+    lv_obj_set_style_bg_opa(s_bind_box, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_bind_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_bind_box, LV_OBJ_FLAG_HIDDEN);
+    setup_label(s_bind_box, M + 8, 8, T_BIND_TITLE);
+    static const int ys[5] = {44, 92, 140, 188, 236};
+    for (int i = 0; i < 5; i++) {
+        s_bind_lbl[i] = label(s_bind_box, i < 2 ? &cjk_24 : &cjk_20, i < 2 ? C_TEXT : C_DIM, "");
+        lv_obj_set_width(s_bind_lbl[i], 1024 - 2 * (M + 8));
+        lv_label_set_long_mode(s_bind_lbl[i], LV_LABEL_LONG_WRAP);
+        lv_obj_set_pos(s_bind_lbl[i], M + 8, ys[i]);
+    }
+    lv_obj_t *cb = button(s_bind_box, M + 8, 600 - 70 - 70, 240, 56, C_CYAN, &cjk_20, "");
+    track(lv_obj_get_child(cb, 0), T_BIND_CHANGE);
+    lv_obj_add_event_cb(cb, on_bind_change, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bb = button(s_bind_box, 1024 - M - 8 - 180, 600 - 70 - 70, 180, 56, C_DIM, &cjk_20, "");
+    track(lv_obj_get_child(bb, 0), T_BACK);
+    lv_obj_add_event_cb(bb, on_bind_close, LV_EVENT_CLICKED, NULL);
+}
+
+static void show_bind(void) {
+    if (lv_obj_has_flag(s_bind_box, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    net_info_t in = net_info();
+    char buf[200];
+    snprintf(buf, sizeof buf, tr(T_BIND_STATION_FMT), in.station[0] ? in.station : "—");
+    set_text(s_bind_lbl[0], buf);
+    snprintf(buf, sizeof buf, tr(T_BIND_PHRASE_FMT), in.phrase[0] ? in.phrase : tr(T_BIND_NONE));
+    set_text(s_bind_lbl[1], buf);
+    // the module: a write in progress (from here or the server) says more than the plain state
+    const char *st = in.local_state[0] ? in.local_state : in.job_state;
+    const char *msg = in.local_state[0] ? in.local_msg : in.job_msg;
+    if (!strcmp(st, "working") || (!strcmp(st, "failed") && in.tx != NET_TX_OK)) {
+        snprintf(buf, sizeof buf, tr(!strcmp(st, "working") ? T_BIND_WORKING_FMT : T_BIND_FAIL_FMT), msg);
+        set_text(s_bind_lbl[2], buf);
+        lv_obj_set_style_text_color(s_bind_lbl[2], hex(!strcmp(st, "working") ? C_AMBER : C_RED), 0);
+    } else {
+        set_text(s_bind_lbl[2], tr(in.tx == NET_TX_OK ? T_BIND_TX_OK : in.tx == NET_TX_OLD ? T_BIND_TX_OLD : T_BIND_TX_UNKNOWN));
+        lv_obj_set_style_text_color(s_bind_lbl[2], hex(in.tx == NET_TX_OK ? C_GREEN : in.tx == NET_TX_OLD ? C_RED : C_DIM), 0);
+    }
+    if (in.has_car) {
+        snprintf(buf, sizeof buf, tr(T_BIND_CAR_FMT), in.car_name, tr(in.car_online ? T_ONLINE : T_OFFLINE));
+        set_text(s_bind_lbl[3], buf);
+    } else {
+        set_text(s_bind_lbl[3], tr(T_BIND_NOCAR));
+    }
+    set_text(s_bind_lbl[4], in.valid ? "" : tr(T_BIND_OFFLINE));
+}
+
+static void build_wifi(lv_obj_t *t) {
+    s_wifi_box = lv_obj_create(t);
+    lv_obj_remove_style_all(s_wifi_box);
+    lv_obj_set_size(s_wifi_box, 1024, 600 - 70);
+    lv_obj_set_pos(s_wifi_box, 0, 70);
+    lv_obj_set_style_bg_color(s_wifi_box, hex(C_BG), 0);
+    lv_obj_set_style_bg_opa(s_wifi_box, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_wifi_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN);
+    setup_label(s_wifi_box, M + 8, 8, T_WIFI_PICK);
+    lv_obj_t *hint = track(label(s_wifi_box, &cjk_16, C_DIM, ""), T_WIFI_HINT);
+    lv_obj_set_pos(hint, M + 8, 34);
+    s_wifi_msg = label(s_wifi_box, &cjk_20, C_DIM, "");
+    lv_obj_set_pos(s_wifi_msg, M + 8, 72);
+    const int cw = (1024 - 2 * (M + 8) - 12) / 2, chh = 64;
+    for (int i = 0; i < NET_MAX_APS; i++) {
+        int x = M + 8 + (i % 2) * (cw + 12), y = 72 + (i / 2) * (chh + 10);
+        lv_obj_t *b = button(s_wifi_box, x, y, cw, chh, C_CYAN, &cjk_20, "");
+        s_wifi_lbl[i] = lv_obj_get_child(b, 0);
+        lv_obj_set_style_text_letter_space(s_wifi_lbl[i], 0, 0);
+        lv_obj_add_event_cb(b, on_wifi_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+        s_wifi_btn[i] = b;
+    }
+    lv_obj_t *sb = button(s_wifi_box, M + 8, 600 - 70 - 70, 220, 56, C_CYAN, &cjk_20, "");
+    track(lv_obj_get_child(sb, 0), T_WIFI_SCAN);
+    lv_obj_add_event_cb(sb, on_wifi_scan, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cb = button(s_wifi_box, 1024 - M - 8 - 180, 600 - 70 - 70, 180, 56, C_DIM, &cjk_20, "");
+    track(lv_obj_get_child(cb, 0), T_CANCEL);
+    lv_obj_add_event_cb(cb, on_wifi_close, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *ab = button(s_wifi_box, M + 8 + 220 + 16, 600 - 70 - 70, 240, 56, C_DIM, &cjk_20, "");
+    track(lv_obj_get_child(ab, 0), T_SRV_ADDR);
+    lv_obj_add_event_cb(ab, on_server_addr, LV_EVENT_CLICKED, NULL);
+
+    // Password: the same keyboard as renaming a car.
+    s_pass_box = lv_obj_create(s_wifi_box);
+    lv_obj_remove_style_all(s_pass_box);
+    lv_obj_set_size(s_pass_box, 1024, 600 - 70);
+    lv_obj_set_pos(s_pass_box, 0, 0);
+    lv_obj_set_style_bg_color(s_pass_box, hex(C_BG), 0);
+    lv_obj_set_style_bg_opa(s_pass_box, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_pass_box, LV_OBJ_FLAG_HIDDEN);
+    s_pass_title = label(s_pass_box, &cjk_20, C_TEXT, "");
+    lv_obj_set_pos(s_pass_title, (1024 - 600) / 2, 4);
+    s_pass_ta = lv_textarea_create(s_pass_box);
+    lv_textarea_set_one_line(s_pass_ta, true);
+    lv_textarea_set_password_mode(s_pass_ta, true);
+    lv_textarea_set_max_length(s_pass_ta, 64);
+    lv_obj_set_style_text_font(s_pass_ta, &lv_font_montserrat_28, 0);
+    lv_obj_set_size(s_pass_ta, 600, 64);
+    lv_obj_set_pos(s_pass_ta, (1024 - 600) / 2, 36);
+    lv_obj_t *kb = s_pass_kb = lv_keyboard_create(s_pass_box);
+    lv_obj_set_size(kb, 1024, 410);
+    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_text_font(kb, &lv_font_montserrat_24, 0);
+    lv_keyboard_set_textarea(kb, s_pass_ta);
+    lv_obj_add_event_cb(kb, on_pass_done, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(kb, on_pass_done, LV_EVENT_CANCEL, NULL);
+}
+
+static void show_wifi(void) {
+    net_status_t ns = net_status();
+    char buf[128];
+    switch (ns.wifi) {
+    case NET_WIFI_UP:
+        snprintf(buf, sizeof buf, tr(T_WIFI_UP_FMT), ns.ssid, ns.ip);
+        break;
+    case NET_WIFI_CONNECTING:
+        snprintf(buf, sizeof buf, tr(T_WIFI_CONNECTING_FMT), ns.ssid);
+        break;
+    case NET_WIFI_FAILED: {
+        // WiFi reason codes: 15 / 202 / 204 the handshake failed; 205 the AP turned us away, which is what
+        // this C6 reports for a wrong password (seen 2026-11-26); 201 / 210 / 211 no such AP
+        int r = ns.reason;
+        int id = (r == 15 || r == 202 || r == 204 || r == 205) ? T_WIFI_BADPASS_FMT
+                 : (r == 201 || r == 210 || r == 211) ? T_WIFI_NOAP_FMT
+                                                      : T_WIFI_FAILED_FMT;
+        snprintf(buf, sizeof buf, tr(id), ns.ssid);
+        break;
+    }
+    case NET_WIFI_NO_C6:
+        snprintf(buf, sizeof buf, "%s", tr(T_WIFI_NO_C6));
+        break;
+    default:
+        snprintf(buf, sizeof buf, "%s", ns.ssid[0] ? ns.ssid : tr(T_WIFI_UNSET));
+        break;
+    }
+    set_text(s_net_label, buf);
+    switch (ns.srv) {
+    case NET_SRV_PENDING:
+        snprintf(buf, sizeof buf, tr(T_SRV_PENDING_FMT), ns.code);
+        set_text(s_srv_label, buf);
+        break;
+    case NET_SRV_UP:
+    case NET_SRV_DOWN:
+        snprintf(buf, sizeof buf, "%s   %s", tr(ns.mqtt_up ? T_SRV_UP : T_SRV_DOWN), ns.host);
+        set_text(s_srv_label, buf);
+        break;
+    default:
+        set_text(s_srv_label, tr(ns.srv == NET_SRV_FINDING     ? T_SRV_FINDING
+                                 : ns.srv == NET_SRV_NOT_FOUND ? T_SRV_NOTFOUND
+                                 : ns.server_set               ? (ns.mqtt_up ? T_SRV_UP : T_SRV_DOWN)
+                                                               : T_SRV_UNSET));
+    }
+
+    if (lv_obj_has_flag(s_wifi_box, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    bool busy;
+    net_ap_t aps[NET_MAX_APS];
+    int n = net_scan_get(aps, NET_MAX_APS, &busy);
+    if (busy) {
+        set_text(s_wifi_msg, tr(T_WIFI_SCANNING));
+        for (int i = 0; i < NET_MAX_APS; i++) {
+            lv_obj_add_flag(s_wifi_btn[i], LV_OBJ_FLAG_HIDDEN);
+        }
+        s_wifi_count = -1;
+        return;
+    }
+    if (n == s_wifi_count && !memcmp(aps, s_wifi_aps, sizeof(net_ap_t) * n)) {
+        return;
+    }
+    memcpy(s_wifi_aps, aps, sizeof(net_ap_t) * n);
+    s_wifi_count = n;
+    set_text(s_wifi_msg, n ? "" : tr(T_WIFI_NONE));
+    for (int i = 0; i < NET_MAX_APS; i++) {
+        if (i < n) {
+            snprintf(buf, sizeof buf, "%.32s%s   %d dBm", aps[i].ssid, !strcmp(aps[i].ssid, ns.ssid) ? "  " LV_SYMBOL_OK : "",
+                     aps[i].rssi);
+            lv_label_set_text(s_wifi_lbl[i], buf);
+            lv_obj_remove_flag(s_wifi_btn[i], LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_wifi_btn[i], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
 // Status tab: the wheel, pedals and the radio link, for checking things.
 static void build_status(lv_obj_t *t) {
     const int x0 = M + 8, w = 1024 - 2 * (M + 8);
@@ -643,8 +987,25 @@ static void build_status(lv_obj_t *t) {
     s_ch_label = label(p, &cjk_16, C_FAINT, "");
     lv_obj_set_pos(s_ch_label, 18, 126);
 
+    p = panel(t, x0, 452, w, 104);
+    lv_obj_t *wt = label(p, &cjk_14, C_DIM, "WiFi");
+    lv_obj_set_style_text_letter_space(wt, 2, 0);
+    lv_obj_set_pos(wt, 18, 12);
+    s_net_label = label(p, &cjk_20, C_TEXT, "");
+    lv_obj_set_pos(s_net_label, 18, 38);
+    s_srv_label = label(p, &cjk_16, C_DIM, "");
+    lv_obj_set_pos(s_srv_label, 18, 70);
+    lv_obj_t *wb = button(p, w - 18 - 200, 26, 200, 54, C_CYAN, &cjk_20, "");
+    track(lv_obj_get_child(wb, 0), T_WIFI_SET);
+    lv_obj_add_event_cb(wb, on_wifi_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bb = button(p, w - 18 - 200 - 12 - 140, 26, 140, 54, C_CYAN, &cjk_20, "");
+    track(lv_obj_get_child(bb, 0), T_BIND_OPEN);
+    lv_obj_add_event_cb(bb, on_bind_open, LV_EVENT_CLICKED, NULL);
+
     lv_obj_t *hint = track(label(t, &cjk_16, C_FAINT, ""), T_HINT);
-    lv_obj_set_pos(hint, x0, 456);
+    lv_obj_set_pos(hint, x0, 566);
+    build_bind(t);
+    build_wifi(t);
 }
 
 static lv_obj_t *setup_label(lv_obj_t *p, int x, int y, int id) {
@@ -1158,6 +1519,52 @@ static void show_cal(const display_state_t *s) {
     set_text(s_cal_saved, line);
 }
 
+// bsp_display_start_with_config(), but with a smaller LVGL draw buffer: the
+// BSP's is 50 lines (100 KB) of internal RAM, and esp_hosted (net.c) needs
+// internal DMA RAM for every WiFi packet. 24 lines leave it ~50 KB more.
+#define DRAW_BUFFER_LINES 24
+static lv_display_t *display_start(const bsp_display_cfg_t *cfg) {
+    if (esp_lv_adapter_init(&cfg->lv_adapter_cfg) != ESP_OK || bsp_display_brightness_init() != ESP_OK) {
+        return NULL;
+    }
+    bsp_lcd_handles_t lcd;
+    if (bsp_display_new_with_handles(NULL, &lcd) != ESP_OK) {
+        return NULL;
+    }
+    const esp_lv_adapter_display_config_t disp_cfg = {
+        .panel = lcd.panel,
+        .panel_io = lcd.io,
+        .profile =
+            {
+                .interface = ESP_LV_ADAPTER_PANEL_IF_MIPI_DSI,
+                .rotation = cfg->rotation,
+                .hor_res = BSP_LCD_H_RES,
+                .ver_res = BSP_LCD_V_RES,
+                .buffer_height = DRAW_BUFFER_LINES,
+                .use_psram = false,
+                .enable_ppa_accel = false,
+                .require_double_buffer = false,
+            },
+        .tear_avoid_mode = cfg->tear_avoid_mode,
+    };
+    lv_display_t *disp = esp_lv_adapter_register_display(&disp_cfg);
+    if (!disp) {
+        return NULL;
+    }
+    esp_lcd_touch_handle_t tp;
+    const bsp_touch_config_t touch_cfg = {.flags = {.swap_xy = cfg->touch_flags.swap_xy,
+                                                    .mirror_x = cfg->touch_flags.mirror_x,
+                                                    .mirror_y = cfg->touch_flags.mirror_y}};
+    if (bsp_touch_new(&touch_cfg, &tp) != ESP_OK) {
+        return NULL;
+    }
+    const esp_lv_adapter_touch_config_t tcfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, tp);
+    if (!esp_lv_adapter_register_touch(&tcfg) || esp_lv_adapter_start() != ESP_OK) {
+        return NULL;
+    }
+    return disp;
+}
+
 void display_init(void) {
     bool flip = ui_flip_get();
     bsp_display_cfg_t cfg = {
@@ -1167,7 +1574,7 @@ void display_init(void) {
         // The adapter turns the picture but not the touch panel: flip that too.
         .touch_flags = {.swap_xy = 0, .mirror_x = !flip, .mirror_y = !flip},
     };
-    if (bsp_display_start_with_config(&cfg) == NULL) {
+    if (display_start(&cfg) == NULL) {
         ESP_LOGE(TAG, "display start failed");
         return;
     }
@@ -1450,6 +1857,8 @@ void display_show(const display_state_t *s) {
     show_drive(s);
     show_cal(s);
     show_status(s);
+    show_wifi();
+    show_bind();
     show_link(s);
     show_setup(s);
     show_cars();

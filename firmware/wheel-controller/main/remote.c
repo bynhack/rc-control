@@ -1,4 +1,5 @@
 #include "remote.h"
+#include "net.h"
 
 #include "bsp/esp-bsp.h"
 #include "control.h"
@@ -94,7 +95,7 @@ static void sim_key(const char *k) {
 }
 
 static void console_task(void *arg) {
-    char line[48];
+    char line[160]; // `net ssid <name>` and the like need room
     int len = 0;
     for (;;) {
         uint8_t ch;
@@ -103,13 +104,17 @@ static void console_task(void *arg) {
         }
         if (ch != '\n' && ch != '\r') {
             // Opening the port on the Mac can put a stray byte on the line.
-            if (ch >= 0x20 && ch < 0x7F && len < (int)sizeof(line) - 1) {
+            // (UTF-8 bytes pass too, for a WiFi name in Chinese)
+            if (ch >= 0x20 && ch != 0x7F && ch != 0xFF && len < (int)sizeof(line) - 1) {
                 line[len++] = ch;
             }
             continue;
         }
         line[len] = 0;
         len = 0;
+        if (net_console_line(line)) {
+            continue;
+        }
         int a, b, dl, dr, tf, tr;
         float s, g, br;
         char key[8];

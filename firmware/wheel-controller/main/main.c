@@ -10,6 +10,7 @@
 //   GPIO29             -> MULTI module (multi.h)
 //   I2C terminal       -> MCP4728 for a toy remote (remote.h)
 //   UART0              -> log and bench console, 115200, the "USB TO UART" port
+//   ESP32-C6 (SDIO)    -> venue WiFi + MQTT (net.h)
 //
 // Wheel buttons (BUTTONS below has each base's numbers):
 //   Start               ignition on / off (starts in neutral, pedals released)
@@ -34,6 +35,7 @@
 #include "display.h"
 #include "ffb.h"
 #include "multi.h"
+#include "net.h"
 #include "radio.h"
 #include "remote.h"
 #include "sound.h"
@@ -83,6 +85,13 @@ static uint16_t s_vid, s_pid; // 0 while nothing is attached
 static wheel_kind_t s_kind;
 static int s_last_button;
 static int64_t s_last_button_at_us;
+
+bool wheel_attached(void) {
+    portENTER_CRITICAL(&s_lock);
+    bool on = s_vid != 0;
+    portEXIT_CRITICAL(&s_lock);
+    return on;
+}
 
 static const char *gear_name(gear_t g) {
     static const char *names[] = {"R", "N", "1", "2", "3"};
@@ -436,6 +445,7 @@ void app_main(void) {
     display_init();
     sound_start();
     remote_start();
+    net_start(); // venue WiFi + MQTT through the C6, once provisioned
 
     xTaskCreatePinnedToCore(usb_lib_task, "usb_lib", 4096, xTaskGetCurrentTaskHandle(), 2, NULL, 0);
     ulTaskNotifyTake(pdFALSE, pdMS_TO_TICKS(1000));
