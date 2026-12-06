@@ -44,10 +44,14 @@ uint8_t battery_percent(float v)
 
 static void battery_task(void *arg)
 {
-    int low_ms = 0, tick = 0;
+    int low_ms = 0, tick = 0, sub = 0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay(pdMS_TO_TICKS(10));
         float v = battery_read_now();
+        if (g_diag.vbat_min == 0 || v < g_diag.vbat_min)
+            g_diag.vbat_min = v;  // every 10 ms: catches the sag of a motor start
+        if (++sub % 5)
+            continue;
         g_car.vbat = g_car.vbat == 0 ? v : g_car.vbat * 0.8f + v * 0.2f;
         bool present = g_car.vbat > NO_BATTERY_V;
         if (present != g_car.battery) {
@@ -91,5 +95,5 @@ void battery_init(void)
 
 void battery_task_start(void)
 {
-    xTaskCreatePinnedToCore(battery_task, "battery", 3072, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(battery_task, "battery", 4096, NULL, 5, NULL, 0);
 }

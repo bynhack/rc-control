@@ -14,7 +14,15 @@ typedef struct {
     bool ir_on;            // send the lap transponder frames
     bool vtx_on;           // power the VTX
     uint16_t cutoff_mv;    // battery cut-off, mV for the pack (2S)
+    // New fields go at the end: settings_init() reads an older, shorter blob and keeps the defaults for the rest
+    bool esc_ext;          // throttle to an external ESC on IO1 (J3 pin 3) instead of the on-board DRV8874
+    uint8_t gyro_drift;    // steering assist in the wheel's DRIFT mode, % (gyro_gain is RACE's)
+    // Servo centre offset, us, + = right (after steer_rev): this car's own straight-ahead, so it drives straight
+    // with any station. A P4's per-car trim adds on top.
+    int16_t steer_trim;
 } settings_t;
+
+#define STEER_TRIM_MAX 200
 
 extern settings_t g_set;
 

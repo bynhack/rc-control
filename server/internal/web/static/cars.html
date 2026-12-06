@@ -59,11 +59,12 @@ function carCard(d) {
       <span class="l">遥控帧 <span class="num">${s.frames ?? '—'}</span></span><span class="l">坏帧 <span class="num">${s.bad_frames ?? '—'}</span></span>
     </div></div>` : '';
   const opts = F.snap.stations.map(x => `<option value="${x.id}" ${x.id === (d.station || d.rx_station) ? 'selected' : ''} ${x.uid ? '' : 'disabled'}>${F.esc(x.name)}${x.uid ? '' : '（没短语）'}</option>`).join('');
-  return `<div class="dcard ${d.online ? '' : 'off'}" data-id="${d.id}">
+  const rc = F.reconnecting(d);
+  return `<div class="dcard ${d.online || rc ? '' : 'off'}" data-id="${d.id}">
     <div class="head"><span class="dot ${d.online ? 'on' : ''}"></span><h2>${F.esc(d.name || '未命名')}</h2>
       <span class="sp"></span>
-      ${d.online ? (fresh ? F.pill('在线', 'ok') : F.pill('数据过时', 'work')) : F.pill('离线 · ' + F.ago(d.last_seen_ms))}</div>
-    <div class="sub2 num">${d.id}${d.hello && d.hello.fw ? ' · ' + F.esc(d.hello.fw) : ''}${fresh ? ' · 开机 ' + F.dur(s.up_s) : ''}${s.limit != null ? ' · 限速 ' + s.limit + '%' : ''}</div>
+      ${d.online ? (fresh ? F.pill('在线', 'ok') : F.pill('数据过时', 'work')) : rc ? F.pill('重连中', 'work') : F.pill('离线 · ' + F.ago(d.last_seen_ms))}</div>
+    <div class="sub2 num">${d.id}${d.ir ? ` · <span title="车的红外计圈码：服务器自动分配，不会重复${s.car != null && s.car !== d.ir ? '；车正在改过来' : ''}">计圈码 ${d.ir}${s.car != null && s.car !== d.ir ? '（改正中）' : ''}</span>` : ''}${d.hello && d.hello.fw ? ' · ' + F.esc(d.hello.fw) : ''}${fresh ? ' · 开机 ' + F.dur(s.up_s) : ''}${s.limit != null ? ' · 限速 ' + s.limit + '%' : ''}</div>
     <div class="stats"><div class="stat"><div class="k">电池</div>${batt}</div><div class="stat"><div class="k">遥控信号</div>${link}</div><div class="stat"><div class="k">场馆 WiFi</div>${wifi}</div></div>
     <div class="rows">
       <div class="row2"><div class="k">配对到</div><div>${st}</div></div>
@@ -71,7 +72,6 @@ function carCard(d) {
       ${d.cmd ? `<div class="row2"><div class="k">最近指令</div><div>${F.cmd(d.cmd)}</div></div>` : ''}
     </div>
     <div class="foot">
-      <label class="inline" title="车的红外计圈发射器发出的号码（1–15）：拱门靠它认车，同一条赛道上不能重复">计圈码<input type="number" min="1" max="15" data-f="car" value="${fresh && s.car != null ? s.car : ''}" ${d.online ? '' : 'disabled'}></label>
       <label class="inline">限速<input type="number" min="0" max="100" data-f="limit" value="${fresh && s.limit != null ? s.limit : ''}" ${d.online ? '' : 'disabled'}>%</label>
       <select data-f="station"><option value="">驾驶台…</option>${opts}</select>
       <button class="sm primary" data-act="pair" ${d.online && !busy ? '' : 'disabled'}>配对</button>
@@ -114,7 +114,7 @@ F.$('cars').addEventListener('click', async e => {
 
 F.$('cars').addEventListener('change', async e => {
   const f = e.target.dataset.f;
-  if (f !== 'car' && f !== 'limit') return;
+  if (f !== 'limit') return;
   const id = e.target.closest('.dcard').dataset.id;
   F.err('err');
   try { await F.api('PATCH', `/api/devices/${id}`, { [f]: +e.target.value }); } catch (err) { F.err('err', err); }

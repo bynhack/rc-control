@@ -69,6 +69,7 @@ The console is on the log port ("USB TO UART", 115200), one command per line:
 | `id` | The device id (MAC) and version, for the server's provisioning page |
 | `net`, `net ssid <name>`, `net pass <password>`, `net server <IP[:port]>`, `net user <id>`, `net key <password>`, `net save`, `net clear` | Venue WiFi and server login (see Provisioning in server/README.md). The value is the rest of the line |
 | `elrs <menu name>` | Bench: run an ELRS module menu command, e.g. `elrs Enable Rx WiFi` |
+| `net info`, `net timing` | Bench: what the server last sent this station (station, paired car, laps) and the car's battery; the longest gap between CRSF frames sent and how many came over 2 ms late (reset on each query) |
 
 ## Tuning page
 

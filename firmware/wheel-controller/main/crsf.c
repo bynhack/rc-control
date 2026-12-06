@@ -33,6 +33,10 @@ static const char *TAG = "crsf";
 
 #define STEERING_CHANNEL 1
 #define THROTTLE_CHANNEL 2
+// The driving mode (radio.h car_mode): low RACE, high DRIFT. CH6 is an ELRS
+// switch channel (AUX2), enough for two positions; the car reads it to pick
+// its gyro gain.
+#define MODE_CHANNEL 6
 
 #define ADDR_TX_MODULE 0xEE
 #define ADDR_HANDSET 0xEA
@@ -61,6 +65,8 @@ static int64_t s_link_at = -1;
 static int64_t s_batt_at = -1; // the car's battery telemetry
 static int s_batt_dv, s_batt_pct;
 static int s_rssi, s_lq;
+static int64_t s_sent_at, s_gap_max; // timing of the frames sent (crsf_timing)
+static uint32_t s_late;            // frames more than 2 ms late
 static uint32_t s_frames;
 
 // ---- the module's menu (ELRS's Lua screen), for crsf_module_command() ----
@@ -409,6 +415,7 @@ static void sender_task(void *arg) {
             }
             ch[STEERING_CHANNEL - 1] = to_channel(radio_steering(&rc, o.steering));
             ch[THROTTLE_CHANNEL - 1] = to_channel(radio_throttle(&rc, o.throttle, o.reverse));
+            ch[MODE_CHANNEL - 1] = car_mode() == MODE_DRIFT ? CH_MAX : CH_MIN;
             len = rc_frame(ch, out);
         }
 
@@ -420,8 +427,15 @@ static void sender_task(void *arg) {
             uart_wait_tx_done(CRSF_UART, pdMS_TO_TICKS(FRAME_PERIOD_MS));
             line_rx();
         }
+        int64_t sent = esp_timer_get_time();
         portENTER_CRITICAL(&s_lock);
         s_frames++;
+        if (s_sent_at) {
+            int64_t gap = sent - s_sent_at;
+            s_gap_max = gap > s_gap_max ? gap : s_gap_max;
+            s_late += gap > (FRAME_PERIOD_MS + 2) * 1000;
+        }
+        s_sent_at = sent;
         portEXIT_CRITICAL(&s_lock);
 
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(FRAME_PERIOD_MS));
@@ -449,6 +463,17 @@ void crsf_start(void) {
     wire_one();
     xTaskCreatePinnedToCore(sender_task, "crsf", 4096, NULL, 10, NULL, 1);
     ESP_LOGI(TAG, "CRSF on GPIO%d, %d baud, every %d ms", CRSF_PIN, CRSF_BAUD, FRAME_PERIOD_MS);
+}
+
+void crsf_timing(int *gap_max_us, uint32_t *late, bool reset) {
+    portENTER_CRITICAL(&s_lock);
+    *gap_max_us = (int)s_gap_max;
+    *late = s_late;
+    if (reset) {
+        s_gap_max = 0;
+        s_late = 0;
+    }
+    portEXIT_CRITICAL(&s_lock);
 }
 
 crsf_status_t crsf_status(void) {

@@ -151,7 +151,9 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(s_ev, GOT_IP);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        s_reason = ((wifi_event_sta_disconnected_t *)data)->reason;
+        wifi_event_sta_disconnected_t *d = data;
+        s_reason = d->reason;
+        ESP_LOGW(TAG, "WiFi lost: reason %d, rssi %d", d->reason, d->rssi);
         xEventGroupClearBits(s_ev, GOT_IP);
         xEventGroupSetBits(s_ev, LOST);
         if (!s_lent && configured())
@@ -186,6 +188,8 @@ esp_err_t net_wifi_up(void)
         esp_err_t err = esp_wifi_start();
         if (err != ESP_OK)
             return err;
+        // No modem sleep: with it the broker sometimes heard nothing for over 7 s and dropped the car (2026-11-26)
+        esp_wifi_set_ps(WIFI_PS_NONE);
         s_started = true;
         venue_connect();
     }
@@ -223,6 +227,23 @@ void net_lend_wifi(bool lend)
     }
 }
 
+// Bench: radio off / back on (console `wifi 0|1`), to tell WiFi's current draw apart from other causes
+void net_radio(bool on)
+{
+    if (!s_started) {
+        printf("WiFi not started\n");
+        return;
+    }
+    if (on) {
+        esp_wifi_start();
+        net_lend_wifi(false);
+    } else {
+        net_lend_wifi(true);
+        esp_wifi_stop();
+    }
+    printf("WiFi %s\n", on ? "on" : "off");
+}
+
 // ---- MQTT ----
 
 static void topic(char *out, size_t n, const char *kind) { snprintf(out, n, "rc/dev/%s/%s", s_id, kind); }
@@ -231,8 +252,15 @@ static void publish(const char *kind, const char *json)
 {
     char t[48];
     topic(t, sizeof t, kind);
-    if (s_mqtt && (xEventGroupGetBits(s_ev) & MQTT_UP))
-        esp_mqtt_client_publish(s_mqtt, t, json, 0, 1, 0);
+    if (s_mqtt && (xEventGroupGetBits(s_ev) & MQTT_UP)) {
+        int64_t t0 = esp_timer_get_time();
+        int id = esp_mqtt_client_publish(s_mqtt, t, json, 0, 1, 0);
+        int ms = (int)((esp_timer_get_time() - t0) / 1000);
+        // A send that blocks or fails is the first sign of a link going bad: log it (diagnosing drops)
+        if (id < 0 || ms > 300)
+            ESP_LOGW(TAG, "publish %s: id %d, took %d ms, outbox %d B", kind, id, ms,
+                     esp_mqtt_client_get_outbox_size(s_mqtt));
+    }
 }
 
 static void event(const char *ack, bool ok, bool done, const char *msg)
@@ -298,6 +326,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     esp_mqtt_event_handle_t e = data;
     switch ((esp_mqtt_event_id_t)id) {
     case MQTT_EVENT_CONNECTED: {
+        ESP_LOGW(TAG, "MQTT up");
         s_auth_refused = 0;
         xEventGroupSetBits(s_ev, MQTT_UP);
         char t[48];
@@ -306,10 +335,18 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         hello();
         break;
     }
-    case MQTT_EVENT_DISCONNECTED:
+    case MQTT_EVENT_DISCONNECTED: {
+        wifi_ap_record_t ap;
+        int rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+        ESP_LOGW(TAG, "MQTT down (WiFi rssi %d, outbox %d B)", rssi, esp_mqtt_client_get_outbox_size(s_mqtt));
         xEventGroupClearBits(s_ev, MQTT_UP);
         break;
+    }
     case MQTT_EVENT_ERROR:
+        if (e->error_handle)
+            ESP_LOGW(TAG, "MQTT error: type %d, tls 0x%x, sock errno %d, refused %d", e->error_handle->error_type,
+                     e->error_handle->esp_tls_last_esp_err, e->error_handle->esp_transport_sock_errno,
+                     e->error_handle->connect_return_code);
         if (e->error_handle && e->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED &&
             (e->error_handle->connect_return_code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED ||
              e->error_handle->connect_return_code == MQTT_CONNECTION_REFUSE_BAD_USERNAME))
@@ -342,7 +379,7 @@ static void mqtt_start(void)
         .credentials.client_id = s_cfg.user,
         .credentials.username = s_cfg.user,
         .credentials.authentication.password = s_cfg.key,
-        .session.keepalive = 5,  // the server sees the car gone within about 8 s
+        .session.keepalive = 10,  // the server sees the car gone within about 15 s; 5 s dropped every few minutes
         .network.reconnect_timeout_ms = 3000,
         .task.stack_size = 6144,
     };

@@ -48,8 +48,14 @@ def net(name):
 
 
 def layers(n):
-    """Copper layer count (2 or 4)."""
+    """Copper layer count (2, 4 or 6)."""
     board.SetCopperLayerCount(n)
+
+
+def copper():
+    """The board's copper layers, top to bottom."""
+    inner = (pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.In3_Cu, pcbnew.In4_Cu)[:board.GetCopperLayerCount() - 2]
+    return (pcbnew.F_Cu, *inner, pcbnew.B_Cu)
 
 
 # A side-entry plug's rotation for its opening to face a board edge: on the
@@ -202,8 +208,7 @@ def keepout(x0, y0, x1, y1, pts=None):
     z.SetDoNotAllowPads(False)
     z.SetDoNotAllowFootprints(False)
     ls = pcbnew.LSET()
-    for l in ((pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu) if board.GetCopperLayerCount() == 4
-              else (pcbnew.F_Cu, pcbnew.B_Cu)):
+    for l in copper():
         ls.AddLayer(l)
     z.SetLayerSet(ls)
     o = z.Outline()
@@ -345,7 +350,7 @@ def fab(path, fitted="QCRDJHULYF", tht=()):
     out = os.path.dirname(path)
     g = os.path.join(out, "gerber")
     os.makedirs(g, exist_ok=True)
-    cu = "F.Cu,In1.Cu,In2.Cu,B.Cu" if board.GetCopperLayerCount() == 4 else "F.Cu,B.Cu"
+    cu = ",".join(board.GetLayerName(l) for l in copper())
     subprocess.run([CLI, "pcb", "export", "gerbers", "--layers", cu + ",F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts",
                     "-o", g + "/", path], check=True, capture_output=True)
     subprocess.run([CLI, "pcb", "export", "drill", "--excellon-separate-th", "-o", g + "/", path], check=True,
@@ -421,3 +426,25 @@ def dump():
             x, y = pcbnew.ToMM(p.GetPosition().x), pcbnew.ToMM(p.GetPosition().y)
             print(f"{m.GetReference():4} {p.GetNumber():3} {p.GetNetname():6} {x:7.2f} {y:7.2f}  "
                   f"{pcbnew.ToMM(p.GetBoundingBox().GetWidth()):.2f}x{pcbnew.ToMM(p.GetBoundingBox().GetHeight()):.2f}")
+
+
+def wrl_boxes(path, boxes):
+    """A plain VRML model made of boxes (x0, y0, z0, x1, y1, z1, (r, g, b)), in mm: for parts KiCad has no model of."""
+    out = ["#VRML V2.0 utf8"]
+    for x0, y0, z0, x1, y1, z1, rgb in boxes:
+        out.append("Transform { translation %.3f %.3f %.3f children [ Shape { appearance Appearance { material Material "
+                   "{ diffuseColor %.2f %.2f %.2f specularColor 0.3 0.3 0.3 shininess 0.4 } } geometry Box { size %.3f %.3f %.3f } } ] }"
+                   % ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, *rgb, x1 - x0, y1 - y0, z1 - z0))
+    with open(path, "w") as f:
+        f.write("\n".join(out) + "\n")
+
+
+def model(m, filename, offset=(0.0, 0.0, 0.0), mm_units=True):
+    """Give footprint m this 3D model only. A VRML file in mm needs mm_units: KiCad reads VRML as 0.1 inch."""
+    m.Models().clear()
+    d = pcbnew.FP_3DMODEL()
+    d.m_Filename = filename
+    s = 1 / 2.54 if mm_units else 1.0
+    d.m_Scale = pcbnew.VECTOR3D(s, s, s)
+    d.m_Offset = pcbnew.VECTOR3D(*offset)
+    m.Models().push_back(d)

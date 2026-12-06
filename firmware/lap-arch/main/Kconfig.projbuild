@@ -16,6 +16,14 @@ config LAP_SIM_GPIO
         The "sim" command sends transponder frames here, as 38 kHz bursts:
         an IR LED with a series resistor, pointed at the receivers.
 
+config LAP_LED_GPIO
+    int "Status LED (WS2812) GPIO (-1: none)"
+    default 21
+    help
+        The Waveshare ESP32-S3-Zero's RGB LED is on GPIO21. Green flash: a
+        frame decoded. Yellow: the receivers' line moved but gave no frame.
+        Faint blue blink every 3 s: running.
+
 config LAP_PASS_GAP_MS
     int "A pass ends after this long without a frame (ms)"
     default 200

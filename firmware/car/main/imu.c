@@ -9,6 +9,8 @@
 #include "car.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "driver/i2c_master.h"
 #include "esp_log.h"
@@ -26,6 +28,11 @@ static const char *TAG = "imu";
 #define CTRL3 0x12
 #define CTRL6 0x15
 #define OUTZ_L_G 0x26
+#define OUTX_L_G 0x22           // gyro x y z, then accel x y z (0x28): 12 bytes
+#define CTRL1 0x10
+#define CTRL8 0x17
+#define ODR_XL_7680HZ 0x0C      // accel only feeds `raw` (diag): vibration, i.e. motor speed
+#define FS_XL_8G 0x02
 #define ODR_G_960HZ 0x09        // high-performance mode (OP_MODE_G = 000)
 #define FS_G_1000DPS 0x03
 #define DPS_PER_LSB 0.035f      // at +-1000 dps
@@ -36,6 +43,7 @@ static const char *TAG = "imu";
 #define SAVE_GAP_US (60LL * 1000 * 1000)
 
 static i2c_master_dev_handle_t dev;
+volatile bool imu_paused;  // bench: stop the I2C reads (console `imu 0`)
 
 static esp_err_t wr(uint8_t reg, uint8_t val)
 {
@@ -102,6 +110,8 @@ static void imu_task(void *arg)
     int fails = 0;
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(5));
+        if (imu_paused)
+            continue;
         if (!read_z(&z)) {
             if (++fails == 20) {
                 g_car.imu_ok = false;
@@ -139,6 +149,44 @@ static void imu_task(void *arg)
     }
 }
 
+// Bench diagnostic: read gyro + accel as fast as the bus allows for ms, then print every sample
+// ("t_us gx gy gz ax ay az", raw counts: gyro 35 mdps/LSB, accel 0.244 mg/LSB). The samples aren't evenly
+// spaced (polled): the host resamples them. Runs on the console task; the gyro task keeps its own reads.
+void imu_capture(int ms)
+{
+    if (!g_car.imu_ok) {
+        printf("no gyro\n");
+        return;
+    }
+    enum { MAX = 6000 };
+    typedef struct { uint32_t t; int16_t v[6]; } smp_t;
+    smp_t *buf = malloc(MAX * sizeof *buf);
+    if (!buf) {
+        printf("no memory\n");
+        return;
+    }
+    int n = 0;
+    int64_t t0 = esp_timer_get_time(), end = t0 + (int64_t)ms * 1000;
+    while (n < MAX) {
+        int64_t t = esp_timer_get_time();
+        if (t > end)
+            break;
+        uint8_t b[12];
+        if (rd(OUTX_L_G, b, 12) != ESP_OK)
+            continue;
+        buf[n].t = (uint32_t)(t - t0);
+        for (int i = 0; i < 6; i++)
+            buf[n].v[i] = (int16_t)(b[2 * i] | b[2 * i + 1] << 8);
+        n++;
+    }
+    printf("RAW %d\n", n);
+    for (int i = 0; i < n; i++)
+        printf("%lu %d %d %d %d %d %d\n", (unsigned long)buf[i].t, buf[i].v[0], buf[i].v[1], buf[i].v[2], buf[i].v[3],
+               buf[i].v[4], buf[i].v[5]);
+    printf("END\n");
+    free(buf);
+}
+
 void imu_init(void)
 {
     i2c_master_bus_config_t bc = {
@@ -166,6 +214,8 @@ void imu_init(void)
     wr(CTRL3, 0x44);  // BDU (don't mix halves of two samples), IF_INC (auto-increment)
     wr(CTRL6, FS_G_1000DPS);
     wr(CTRL2, ODR_G_960HZ);
+    wr(CTRL8, FS_XL_8G);
+    wr(CTRL1, ODR_XL_7680HZ);
     xTaskCreatePinnedToCore(imu_task, "imu", 3072, NULL, 8, NULL, 1);
     ESP_LOGI(TAG, "LSM6DSV16X found");
 }

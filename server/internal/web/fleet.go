@@ -6,7 +6,7 @@ package web
 //	GET    /api/fleet/stream            the same as server-sent events, on every change
 //	GET    /api/net                     the Mac's addresses, for provisioning
 //	POST   /api/devices                 {id, kind, name} provision: returns the broker login
-//	PATCH  /api/devices/{id}            {name, car, limit}
+//	PATCH  /api/devices/{id}            {name, limit}
 //	DELETE /api/devices/{id}
 //	POST   /api/devices/{id}/pair       {station}
 //	POST   /api/devices/{id}/reboot
@@ -189,7 +189,6 @@ func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Name  *string `json:"name"`
-		Car   *int    `json:"car"`
 		Limit *int    `json:"limit"`
 	}
 	if err := decode(w, r, &req); err != nil {
@@ -203,8 +202,8 @@ func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
 		}
 		s.f.Touch()
 	}
-	if req.Car != nil || req.Limit != nil {
-		if err := s.f.Set(id, req.Car, req.Limit); err != nil {
+	if req.Limit != nil { // the lap transponder code is the server's (fleet/ir.go)
+		if err := s.f.Set(id, nil, req.Limit); err != nil {
 			failFleet(w, err)
 			return
 		}

@@ -19,10 +19,12 @@
 #define PIN_IN2 4        // DRV8874 IN2 (reverse)
 #define PIN_IMU_INT 3
 #define PIN_RGB 48       // the SuperMini's own WS2812
+#define PIN_ESC 1        // external ESC throttle (setting esc_ext): J3 pin 3, the VTX UART pin the firmware doesn't use
 
 // ---- CRSF channels, as the wheel controller sends them (firmware/wheel-controller/main/crsf.c) ----
 #define CH_STEER 0  // channel 1
 #define CH_THROTTLE 1  // channel 2
+#define CH_MODE 5      // channel 6: low RACE, high DRIFT (the wheel's driving mode)
 
 // ---- the car's state, written by one task each, read by the rest ----
 typedef struct {
@@ -46,9 +48,21 @@ typedef struct {
     // drive.c
     float throttle_out;       // -1..1 after the ESC logic (negative = reverse, braking reads 0)
     float steer_out;          // -1..1 sent to the servo, gyro included
+    bool drift;               // the wheel says DRIFT (CH_MODE): the gyro uses gyro_drift
 } car_state_t;
 
 extern volatile car_state_t g_car;
+
+// Timing counters for the `diag` console command (reset by it)
+typedef struct {
+    int64_t since_us;         // when the counters were last reset
+    uint32_t frames0;         // g_car.frames at that time
+    uint32_t ch_gap_max_us;   // longest gap between two channel frames
+    uint32_t ch_gaps_10ms;    // gaps over 10 ms (2+ frames missed at 250 Hz)
+    uint32_t loop_max_us;     // longest drive loop period (nominal 5 ms)
+    float vbat_min;           // lowest single battery reading (unfiltered)
+} car_diag_t;
+extern volatile car_diag_t g_diag;
 
 // Link considered alive while channels keep coming
 #define LINK_TIMEOUT_US (300 * 1000)
@@ -64,12 +78,16 @@ void crsf_init(void);
 void crsf_send_battery(float volts, uint8_t percent);
 void drive_init(void);
 void drive_task_start(void);
+void drive_bench(int pct, int ms);
+void drive_pwm_hz(int hz);         // bench experiments, not saved
+void drive_fast_decay(bool on);  // bench test: run the motor forward at pct % for ms, no link needed; 0 stops
 void battery_init(void);
 float battery_read_now(void);   // one raw reading, volts
 uint8_t battery_percent(float v);  // charge estimate, also sent to the handset (CRSF battery telemetry)
 void battery_task_start(void);
 void ir_init(void);
 void imu_init(void);
+void imu_capture(int ms);     // bench: raw gyro + accel dump on the console
 void led_init(void);
 void led_task_start(void);
 void console_task_start(void);

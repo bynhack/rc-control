@@ -193,7 +193,8 @@ static const char *const TEXT[T_COUNT][2] = {
     [T_CAR_PICK] = {"选择车辆", "選擇車輛"},
     [T_CAR_FMT] = {"车 %d", "車 %d"},
     [T_RENAME] = {"改名", "改名"},
-    [T_CAR_HINT] = {"点一下就换成这台车。“发射设置”“驾驶设置”“操控”里改的（发射方式、协议、对频编号、反转、最高车速、声浪、转角、舵量、油门起步点、方向回正）都只存进选中的这台车。",
+    [T_DRIVE_MODE] = {"驾驶模式", "駕駛模式"},
+    [T_CAR_HINT] ={"点一下就换成这台车。“发射设置”“驾驶设置”“操控”里改的（发射方式、协议、对频编号、反转、最高车速、声浪、转角、舵量、油门起步点、方向回正）都只存进选中的这台车。",
                     "點一下就換成這台車。「發射設定」「駕駛設定」「操控」裡改的（發射方式、協議、對頻編號、反轉、最高車速、聲浪、轉角、舵量、油門起步點、方向回正）都只存進選中的這台車。"},
     [T_TRIM] = {"方向回正", "方向回正"},
     [T_TRIM_ZERO] = {"居中", "居中"},
@@ -1175,6 +1176,7 @@ static lv_obj_t *hint_at(lv_obj_t *t, int x, int y, int id) {
 }
 
 static lv_obj_t *s_range_val, *s_expo_val, *s_ends_val, *s_thr_val, *s_steer_db_val;
+static lv_obj_t *s_handle_mode[2]; // RACE / DRIFT beside the range and expo titles
 
 // Handling tab: how the active car answers the wheel and the pedals.
 static void build_handle_tab(lv_obj_t *t) {
@@ -1190,6 +1192,10 @@ static void build_handle_tab(lv_obj_t *t) {
     setup_label(t, rx, 78, T_EXPO);
     s_expo_val = stepper(t, rx, 102, esteps, enames, 2, on_expo);
     hint_at(t, rx, 166, T_EXPO_HINT);
+    for (int i = 0; i < 2; i++) {
+        s_handle_mode[i] = label(t, &lv_font_montserrat_16, C_CYAN, "");
+        lv_obj_set_pos(s_handle_mode[i], (i ? rx : lx) + 300, 80);
+    }
 
     setup_label(t, lx, 250, T_ENDS);
     s_ends_val = cal_row(t, lx, 274, T_TRIM_SET, CAL_ENDS, T_ENDS_RESET, on_ends_reset);
@@ -1227,6 +1233,13 @@ static void car_name(int i, char *buf, size_t n) {
 static void on_car(lv_event_t *e) {
     car_select((int)(intptr_t)lv_event_get_user_data(e));
     s_kmh = ui_topspeed_get();
+}
+
+// The active car's driving mode (radio.h car_mode); the dashboard only shows it.
+static lv_obj_t *s_mode_btn[MODE_COUNT];
+
+static void on_mode(lv_event_t *e) {
+    car_mode_set((drive_mode_t)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void on_rename_done(lv_event_t *e) {
@@ -1267,6 +1280,13 @@ static void build_car_tab(lv_obj_t *t) {
     lv_obj_set_width(hint, 1024 - 2 * M - 260);
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_pos(hint, M + 8 + 240, 446);
+
+    setup_label(t, M + 8, 516, T_DRIVE_MODE);
+    for (int i = 0; i < MODE_COUNT; i++) {
+        s_mode_btn[i] = button(t, M + 8 + i * 140, 538, 128, 52, i == MODE_DRIFT ? C_AMBER : C_CYAN,
+                               &lv_font_montserrat_20, car_mode_name((drive_mode_t)i));
+        lv_obj_add_event_cb(s_mode_btn[i], on_mode, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
 
     // Rename: Latin letters and digits (the fonts carry no other input).
     s_kbd_box = lv_obj_create(t);
@@ -1309,6 +1329,9 @@ static void show_cars(void) {
     }
     car_name(car_active(), name, sizeof(name));
     set_text(s_car_top, name);
+    for (int i = 0; i < MODE_COUNT; i++) {
+        highlight(s_mode_btn[i], car_mode() == (drive_mode_t)i, i == MODE_DRIFT ? C_AMBER : C_CYAN);
+    }
 }
 
 // Full-screen page over the dashboard, hidden until RADIO is tapped.
@@ -1811,6 +1834,12 @@ static void show_setup(const display_state_t *s) {
     set_text(s_range_val, buf);
     snprintf(buf, sizeof(buf), "%d%%", c->expo);
     set_text(s_expo_val, buf);
+    // Both belong to the mode the car is in (radio.h car_mode): say which.
+    drive_mode_t m = car_mode();
+    for (int i = 0; i < 2; i++) {
+        set_text(s_handle_mode[i], car_mode_name(m));
+        lv_obj_set_style_text_color(s_handle_mode[i], hex(m == MODE_DRIFT ? C_AMBER : C_CYAN), 0);
+    }
     ends_text(buf, sizeof(buf), c);
     set_text(s_ends_val, buf);
     thr_text(buf, sizeof(buf), c);

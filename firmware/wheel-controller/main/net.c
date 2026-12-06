@@ -217,7 +217,11 @@ static bool wifi_start(void) {
     esp_timer_create_args_t ta = {.callback = retry_cb, .name = "wifi_retry"};
     esp_timer_create(&ta, &s_retry);
     esp_wifi_set_mode(WIFI_MODE_STA);
-    return esp_wifi_start() == ESP_OK;
+    if (esp_wifi_start() != ESP_OK) {
+        return false;
+    }
+    esp_wifi_set_ps(WIFI_PS_NONE); // mains powered: no modem sleep, which made the broker drop it now and then
+    return true;
 }
 
 // ---- MQTT ----
@@ -365,7 +369,7 @@ static void mqtt_start(void) {
         .credentials.client_id = s_cfg.user,
         .credentials.username = s_cfg.user,
         .credentials.authentication.password = s_cfg.key,
-        .session.keepalive = 5,
+        .session.keepalive = 10, // the server sees it gone within about 15 s; 5 s dropped every few minutes
         .network.reconnect_timeout_ms = 3000,
         .task.stack_size = 6144,
         .task.priority = 3,
@@ -1298,6 +1302,11 @@ bool net_console_line(const char *line) {
                in.local_state[0] ? in.local_state : "-", in.local_msg);
         crsf_status_t cs = crsf_status();
         printf("battery %d %.1fV %d%%\n", cs.batt, cs.vbat, cs.bat_pct);
+    } else if (IS("timing")) { // bench: CRSF frame timing since the last "net timing"
+        int gap;
+        uint32_t late;
+        crsf_timing(&gap, &late, true);
+        printf("timing frames %lu gap_max_us %d late %lu\n", (unsigned long)crsf_status().frames, gap, (unsigned long)late);
     } else if (IS("ssid")) {
         strlcpy(s_cfg.ssid, rest, sizeof s_cfg.ssid), printf("ok\n");
     } else if (IS("pass")) {

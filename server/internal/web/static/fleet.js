@@ -93,6 +93,9 @@ const F = {
     return `<div class="cmd">${F.pill(name + to + '：' + label, cls)}${c.msg ? `<div class="msg">${F.esc(c.msg)}</div>` : ''}</div>`;
   },
 
+  // A device that dropped off a few seconds ago is most likely reconnecting (WiFi hiccup): don't show it as gone.
+  reconnecting(d) { return d && !d.online && d.offline_ms > 0 && d.offline_ms < 20000; },
+
   busy(c) { return c && (c.state === 'sent' || c.state === 'working') && (c.cmd === 'pair' || c.cmd === 'tx_uid'); },
 
   err(id, e) { F.$(id).textContent = e ? e.message || e : ''; },

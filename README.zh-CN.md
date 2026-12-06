@@ -25,6 +25,7 @@
 | [驾驶和操控](docs/zh-CN/driving.md) | 按键、驾驶模型、车辆、操控设置、力回馈 |
 | [发射方式](docs/zh-CN/radios.md) | ExpressLRS、四合一 MULTI、玩具遥控器 |
 | [改装玩具遥控器](docs/zh-CN/toy-remote.md) | 用 MCP4728 DAC 控制玩具车的原装遥控器 |
+| [读懂玩具车的接收板](docs/zh-CN/toy-board.md) | JC-122R 接收板的数据线格式，用来直接控制原装板子 |
 | [硬件](docs/zh-CN/hardware.md) | 3D 打印件和 X2201 主板 |
 | [计圈拱门](docs/zh-CN/lap-arch.md) | 终点拱门：接收头、接线、固件、圈速事件 |
 | [开发](docs/zh-CN/development.md) | 代码结构、串口命令、调试页面、重新生成字体和图片 |
@@ -54,7 +55,9 @@ firmware/
   transponder/          没有主板的车用的红外计圈应答器（CH32V003）
 hardware/               电路板（KiCad，用 Python 生成）
   PLAN.md               X2201 已确认的硬件方案
-  x2201-mainboard/      X2201 主板
+  x2201-mainboard/      X2201 主板 V1（先做的车）
+  core/                 X2201 核心板 V2（ESP32-S3、电调、5V）
+  x2201-breakout/       X2201 接线板（插座），排线接核心板
   transponder/          应答器小板
 server/                 场馆服务器：计圈、场次、大屏（Go）
 cad/                    3D 打印件（Python，manifold3d）

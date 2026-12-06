@@ -9,14 +9,11 @@
 | 模型 | 内容 |
 |---|---|
 | `p4_case.py` | P4 板的桌面外壳：屏幕托盘 `p4_tray.stl`；装在 MOZA 底座上的支架 `p4_stand.stl`，内有 100 × 45 双单元盒式喇叭的槽位和 ELRS Nano 的位置；以及把四合一挂在支架背板上的盖板 `p4_multi_cover.stl` |
-| `vtx_mount.py` | Walksnail Avatar Ascent Lite+ 图传和摄像头的低矮风冷支架 |
 | `x2201_cage.py` | 极客者 X2201 驾驶舱的测试框：车壳内可用空间的形状，放驾驶视角的 Ascent Lite+ 摄像头用 |
-| `x2201_fpv_mount.py` | X2201 驾驶舱内的驾驶视角图传支架：Ascent Lite+ 摄像头看出挡风玻璃，后面是图传和 25 mm 风扇，用 3M 胶粘在底盘中间走线槽两侧 |
 | `x2201_liner.py` | 从 3D 扫描（点云）算出 X2201 黑色内衬的高度图 `x2201_liner.npz`，支架用它检查有没有碰到内衬；也输出可打印的复制件 `x2201_liner_replica.stl` |
-| `x2201_liner_model.py` | 重新建模的 X2201 内衬（平滑曲线，不是扫描件），打印出来放进车壳试装 |
-| `x2201_interior.py` | 从扫描算出 X2201 内衬里的整个可用空间：车上所有东西都要放得进去 |
 | `x2201_datum.py` | X2201 的基准点和各坐标系（车身、底盘、KiCad 主板）之间的换算，其他 X2201 脚本都从这里取数字 |
-| `mac_case.py`、`kids_dock.py` | 两款 P4 外壳的造型方案：装在 MOZA 底座上的 1984 麦金塔造型，和儿童桌面座 |
+| `x2201_cabin_blower.py` | X2201 车内支撑结构：底板 + 图传、侧吹风扇、摄像头支架，一体；一个脚本出四个版本。尺寸取自 `x2201_cabin_pod.py`、`x2201_roof_pod.py` 等几个较早的脚本，那些脚本要留着 |
+| `kids_dock.py` | P4 外壳的另一款造型：儿童桌面座 |
 
 每个脚本开头的注释说明打印方向和要用的螺丝。标了 `MEASURE` 的参数，打印前要用卡尺量你自己的零件再改。共用的几何和预览函数在 `cad.py`。
 
@@ -27,7 +24,7 @@ python3 -m venv .venv
 .venv/bin/python p4_case.py
 ```
 
-## X2201 主板
+## X2201 主板（V1）
 
 X2201 已确认的硬件方案（元件和接线）在 [hardware/PLAN.md](../../hardware/PLAN.md)（繁体中文）。照这份方案画好的板子是 [`hardware/x2201-mainboard`](../../hardware/x2201-mainboard)，40 × 40 mm，用一颗 M2 螺丝固定在底盘凸台上、定位柱定位，在底盘 40 × 60 mm 的可用范围内。
 
@@ -40,9 +37,18 @@ X2201 已确认的硬件方案（元件和接线）在 [hardware/PLAN.md](../../
 
 板子外形可以按车内空间调整，元件和接线以 PLAN.md 为准。v3～v9 的旧板子已在 2026-11-16 删除，需要时可以从 git 找回（commit `56bd000` 之前）。
 
+## X2201 电路板（V2）
+
+后面的车用两块板，中间一条 30 针 0.5 mm 的 FFC 排线（先做的车仍用上面的 V1 主板）：
+
+- **核心板** [`hardware/core`](../../hardware/core)：24 × 36 mm，6 层。ESP32-S3-MINI-1、陀螺仪、DRV8874 有刷电调、5V 降压、电池防反接；电池和马达直接焊在核心板上。2026-11-25 在嘉立创下单，等到货测试。模组朝上装在 3D 打印的外壳里，粘在车架左侧（[`cad/x2201_core_case.py`](../../cad/x2201_core_case.py)）。
+- **接线板** [`hardware/x2201-breakout`](../../hardware/x2201-breakout)：32 × 40 mm，2 层，只有插座。舵机、外接电调（PH2.0，信号各串 220 Ω），灯、风扇、电源按钮合用一个 PH2.0 6P，图传用 SH1.0 6P，EP2 直接焊上，IR LED。锁在底盘的 M2 凸台和定位柱上。摆位在 KiCad、布线在嘉立创 EDA（v4），还没下单。
+
+元件和接线以 [hardware/PLAN.md](../../hardware/PLAN.md)（繁体中文）为准。
+
 ## 计圈应答器
 
-每台车装一个应答器，用 940 nm 红外 LED 闪自己的车号，让终点线的拱门分辨是哪台车（最多 8 台）。X2201 的应答器做在主板上（IR LED 直接焊在主板车尾）；其他车用 [`hardware/transponder`](../../hardware/transponder) 的小板（15 × 22 mm）。
+每台车装一个应答器，用 940 nm 红外 LED 闪自己的车号，让终点线的拱门分辨是哪台车（最多 8 台）。X2201 内建：V1 的 IR LED 焊在主板车尾；V2 由核心板驱动，LED 立在接线板车尾；其他车用 [`hardware/transponder`](../../hardware/transponder) 的小板（15 × 22 mm）。
 
 - **电路**：CH32V003J4M6 在 PC4（TIM1_CH4）产生 38 kHz 脉冲，AO3400 经 33 Ω 驱动 LED，脉冲时约 110 mA，平均约 10 mA。
 - **车号**：烧录时设定，`make flash CAR=3`（1–15）。不带 `CAR` 烧录时，改读焊上的跳线：1 加上焊上的跳线（+1、+2、+4）。

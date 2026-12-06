@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APEX-22 — rc-control 1:22 FPV 后驱平跑概念车架</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --bg: #080a0e;
+    --panel: rgba(14, 18, 26, 0.78);
+    --border: rgba(255, 255, 255, 0.10);
+    --fg: #eef2f8;
+    --muted: #8a95a8;
+    --accent: #ff4d2e;
+    --accent-soft: rgba(255, 77, 46, 0.18);
+    --cyan: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: "Inter", "PingFang SC", system-ui, sans-serif; user-select: none; }
+  #viewport { position: fixed; inset: 0; }
+  #viewport canvas { display: block; width: 100%; height: 100%; }
+
+  /* Top-left title badge */
+  .brand {
+    position: fixed; top: 20px; left: 24px; z-index: 10;
+    pointer-events: none;
+  }
+  .brand .tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.12em;
+    color: var(--accent); text-transform: uppercase;
+    background: var(--accent-soft); border: 1px solid rgba(255, 77, 46, 0.35);
+    padding: 3px 9px; border-radius: 999px; margin-bottom: 8px;
+  }
+  .brand h1 {
+    font-family: "Barlow Condensed", "PingFang SC", sans-serif;
+    font-size: 38px; font-weight: 700; letter-spacing: 0.04em; line-height: 1;
+    text-shadow: 0 4px 24px rgba(0,0,0,0.7);
+  }
+  .brand .sub {
+    margin-top: 6px; font-size: 13px; color: var(--muted);
+    display: flex; gap: 14px; font-family: "JetBrains Mono", monospace;
+  }
+  .brand .sub span b { color: var(--fg); font-weight: 500; }
+
+  /* Right control dock */
+  .dock {
+    position: fixed; top: 20px; right: 20px; bottom: 20px; width: 296px; z-index: 10;
+    background: var(--panel); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px;
+    padding: 16px; display: flex; flex-direction: column; gap: 14px;
+    overflow-y: auto; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  }
+  .dock::-webkit-scrollbar { width: 4px; }
+  .dock::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 2px; }
+
+  .sec-title {
+    font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 500;
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+    margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .sec-title output { color: var(--fg); font-size: 11px; }
+  .divider { height: 1px; background: var(--border); }
+
+  .btn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .btn-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  button.chip {
+    background: rgba(255,255,255,0.04); color: #cbd5e1;
+    border: 1px solid rgba(255,255,255,0.09); border-radius: 8px;
+    padding: 7px 8px; font: inherit; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  button.chip:hover { background: rgba(255,255,255,0.10); color: #fff; }
+  button.chip.active {
+    background: var(--accent-soft); border-color: var(--accent); color: #fff;
+    box-shadow: 0 0 14px rgba(255, 77, 46, 0.22);
+  }
+
+  .slider-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+  .slider-row:last-child { margin-bottom: 0; }
+  .slider-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; }
+  .slider-head output { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--cyan); }
+  input[type=range] {
+    width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+    background: rgba(255,255,255,0.14); border-radius: 999px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); border: 2px solid #fff; cursor: pointer;
+    box-shadow: 0 0 10px rgba(255, 77, 46, 0.6);
+  }
+
+  .swatches { display: flex; gap: 8px; align-items: center; }
+  .swatch {
+    width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+    border: 2px solid transparent; transition: transform 0.15s, border-color 0.15s;
+  }
+  .swatch:hover { transform: scale(1.12); }
+  .swatch.active { border-color: #fff; transform: scale(1.14); }
+
+  .spec-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .spec-card {
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 8px; padding: 7px 9px;
+  }
+  .spec-card .k { font-size: 10px; color: var(--muted); }
+  .spec-card .v { font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 500; margin-top: 2px; color: var(--fg); }
+
+  /* Bottom-left hints & FPV overlay */
+  .hint {
+    position: fixed; left: 24px; bottom: 18px; z-index: 10;
+    font-size: 12px; color: var(--muted); pointer-events: none;
+    background: rgba(8,10,14,0.65); padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--border); backdrop-filter: blur(8px);
+  }
+  .fpv-reticle {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none;
+  }
+  .fpv-reticle.on { display: block; }
+  .fpv-reticle .hud-box {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 140px; height: 80px; border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 6px;
+  }
+  .fpv-reticle .hud-label {
+    position: absolute; left: 24px; top: 112px;
+    font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--cyan);
+    background: rgba(8,10,14,0.7); padding: 4px 10px; border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+</style>
+</head>
+<body>
+
+<div id="viewport"></div>
+
+<div class="brand">
+  <div class="tag">rc-control · 1:22 FPV Pan Car Concept</div>
+  <h1>APEX-22</h1>
+  <div class="sub">
+    <span>WB <b>128 mm</b></span>
+    <span>W <b>98 mm</b></span>
+    <span>H <b>48 mm</b></span>
+    <span>RWD <b>260 + 2S</b></span>
+  </div>
+</div>
+
+<div class="fpv-reticle" id="fpvHud">
+  <div class="hud-label">WALKSNAIL ASCENT LITE+ · DRIVER CAM (Z = 30 mm)</div>
+  <div class="hud-box"></div>
+</div>
+
+<div class="dock">
+  <div>
+    <div class="sec-title">视角切换 CAMERA</div>
+    <div class="btn-grid cols-3" id="camBtns">
+      <button class="chip active" data-cam="hero">3/4 展示</button>
+      <button class="chip" data-cam="side">侧面剪影</button>
+      <button class="chip" data-cam="top">俯视布局</button>
+      <button class="chip" data-cam="rear">后驱传动</button>
+      <button class="chip" data-cam="front">前悬转向</button>
+      <button class="chip" data-cam="fpv">FPV 视角</button>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div>
+    <div class="sec-title">壳体模式 BODY MODE</div>
+    <div class="btn-grid cols-3" id="bodyBtns">
+      <button class="chip active" data-body="solid">整车</button>
+      <button class="chip" data-body="xray">半透透视</button>
+      <button class="chip" data-body="naked">裸车架</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec-title">涂装配色 LIVERY</div>
+    <div class="swatches" id="liverySwatches">
+      <div class="swatch active" data-color="#d92b2b" style="background:#d92b2b" title="赛道红"></div>
+      <div class="swatch" data-color="#1e242e" style="background:#1e242e" title="碳纤黑"></div>
+      <div class="swatch" data-color="#f26419" style="background:#f26419" title="极光橙"></div>
+      <div class="swatch" data-color="#2589bd" style="background:#2589bd" title="海湾蓝"></div>
+      <div class="swatch" data-color="#94a3b8" style="background:#94a3b8" title="钛银灰"></div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div>
+    <div class="sec-title">结构与机构演示 MECHANICS</div>
+    <div class="slider-row">
+      <div class="slider-head"><span>爆炸分解视图</span><output id="outExplode">0%</output></div>
+      <input type="range" id="slExplode" min="0" max="100" value="0">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>前轮转向联动</span><output id="outSteer">0°</output></div>
+      <input type="range" id="slSteer" min="-35" max="35" value="0">
+    </div>
+    <div class="btn-grid" style="margin-top: 8px;">
+      <button class="chip active" id="btnDrive">传动运转</button>
+      <button class="chip" id="btnSusp">悬挂起伏</button>
+      <button class="chip active" id="btnLights">WS2812 灯光</button>
+      <button class="chip" id="btnSpin">展台旋转</button>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div>
+    <div class="sec-title">核心布置参数 ARCHITECTURE</div>
+    <div class="spec-list">
+      <div class="spec-card"><div class="k">比例与长宽高</div><div class="v">206×98×48 mm</div></div>
+      <div class="spec-card"><div class="k">减速比 (M0.5)</div><div class="v">12T / 52T (4.33)</div></div>
+      <div class="spec-card"><div class="k">电池仓 (快换)</div><div class="v">2S 500-850mAh</div></div>
+      <div class="spec-card"><div class="k">主控与陀螺仪</div><div class="v">Core 24×36 低置</div></div>
+      <div class="spec-card"><div class="k">FPV 镜头高度</div><div class="v">Z = 30 mm 低视角</div></div>
+      <div class="spec-card"><div class="k">防撞与维护</div><div class="v">TPU 翼端 + 4模块</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="hint">左键旋转 · 右键平移 · 滚轮缩放 · 调整右侧滑块查看爆炸拆解与转向机构</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+// ============================================================================
+// 1. RENDERER, SCENE, STUDIO LIGHTING & FLOOR
+// ============================================================================
+const container = document.getElementById("viewport");
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090c12);
+scene.fog = new THREE.FogExp2(0x090c12, 0.0014);
+
+// Studio HDRI reflections via RoomEnvironment
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 1, 2500);
+// Coordinate system: Three.js standard Y-up!
+//   X = forward (+X is front of car, 0 = rear axle, +128 = front axle)
+//   Y = up (0 = ground plane)
+//   Z = across (+Z = car's RIGHT, -Z = car's LEFT)
+camera.position.set(225, 108, 175);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI / 2 - 0.02;
+controls.minDistance = 45;
+controls.maxDistance = 520;
+controls.target.set(66, 20, 0);
+
+// Dramatic automotive studio 3-point lighting
+const keyLight = new THREE.DirectionalLight(0xfff6eb, 2.4);
+keyLight.position.set(140, 220, 120);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 40;
+keyLight.shadow.camera.far = 520;
+const d = 170;
+keyLight.shadow.camera.left = -d;
+keyLight.shadow.camera.right = d;
+keyLight.shadow.camera.top = d;
+keyLight.shadow.camera.bottom = -d;
+keyLight.shadow.bias = -0.0004;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x60a5fa, 1.5);
+rimLight.position.set(-160, 110, -140);
+scene.add(rimLight);
+
+const warmFill = new THREE.PointLight(0xff6b35, 0.8, 350);
+warmFill.position.set(200, 45, -110);
+scene.add(warmFill);
+
+// Showroom dark reflective floor + motorsport grid
+const floorGeo = new THREE.CircleGeometry(650, 96);
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x0c1018, roughness: 0.32, metalness: 0.25,
+});
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(520, 26, 0x263246, 0x141b27);
+grid.position.y = 0.08;
+scene.add(grid);
+
+// Subtle showroom turntable ring
+const ringGeo = new THREE.RingGeometry(132, 134, 96);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xff4d2e, side: THREE.DoubleSide, transparent: true, opacity: 0.45 });
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = -Math.PI / 2;
+ring.position.set(64, 0.12, 0);
+scene.add(ring);
+
+// ============================================================================
+// 2. PROCEDURAL PBR TEXTURES & MATERIALS
+// ============================================================================
+function makeCarbonTexture() {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#161920";
+  ctx.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 64; y += 8) {
+    for (let x = 0; x < 64; x += 8) {
+      const alt = ((x + y) / 8) % 2 === 0;
+      const g = ctx.createLinearGradient(x, y, x + 8, y + 8);
+      if (alt) {
+        g.addColorStop(0, "#2b303b");
+        g.addColorStop(1, "#12151b");
+      } else {
+        g.addColorStop(0, "#101318");
+        g.addColorStop(1, "#232833");
+      }
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, 7, 7);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(12, 12);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const carbonTex = makeCarbonTexture();
+const matCarbon = new THREE.MeshPhysicalMaterial({
+  map: carbonTex, color: 0x8892a0, roughness: 0.32, metalness: 0.2,
+  clearcoat: 0.7, clearcoatRoughness: 0.25,
+});
+const matBody = new THREE.MeshPhysicalMaterial({
+  color: 0xd92b2b, roughness: 0.22, metalness: 0.15,
+  clearcoat: 1.0, clearcoatRoughness: 0.08,
+});
+const matCanopyGlass = new THREE.MeshPhysicalMaterial({
+  color: 0x0b1220, roughness: 0.08, metalness: 0.1,
+  transmission: 0.65, transparent: true, opacity: 0.62, ior: 1.5,
+});
+const matTPU = new THREE.MeshStandardMaterial({ color: 0x191d24, roughness: 0.85, metalness: 0.05 });
+const matTire = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.82, metalness: 0.04 });
+const matRim = new THREE.MeshStandardMaterial({ color: 0xb8a178, roughness: 0.26, metalness: 0.88 });
+const matAlloy = new THREE.MeshStandardMaterial({ color: 0xd0d7e2, roughness: 0.24, metalness: 0.90 });
+const matOrangeAnod = new THREE.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.25, metalness: 0.82 });
+const matBrass = new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.28, metalness: 0.92 });
+const matNylonSpur = new THREE.MeshStandardMaterial({ color: 0xe6e9ef, roughness: 0.55, metalness: 0.05 });
+const matPCB = new THREE.MeshStandardMaterial({ color: 0x0f2e22, roughness: 0.42, metalness: 0.25 });
+const matBattery = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35, metalness: 0.15 });
+const matDarkPlastic = new THREE.MeshStandardMaterial({ color: 0x20252f, roughness: 0.55, metalness: 0.12 });
+const matBrakeDisc = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.30, metalness: 0.92 });
+const matHeadlight = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdbeafe, emissiveIntensity: 3.0 });
+const matTaillight = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xff1e1e, emissiveIntensity: 3.2 });
+const matIrLed = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, emissive: 0xa855f7, emissiveIntensity: 2.2 });
+const matStatusLed = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.5 });
+
+// ============================================================================
+// 3. PROCEDURAL GAME-QUALITY GEOMETRY BUILDERS
+// ============================================================================
+function shadow(obj) {
+  obj.traverse(n => {
+    if (n.isMesh) {
+      n.castShadow = true;
+      n.receiveShadow = true;
+    }
+  });
+  return obj;
+}
+
+function makeGear(teeth, moduleM, width, boreR, mat) {
+  const pitchR = (teeth * moduleM) / 2;
+  const outerR = pitchR + moduleM * 0.9;
+  const rootR = pitchR - moduleM * 1.1;
+  const shape = new THREE.Shape();
+  const step = (Math.PI * 2) / teeth;
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.18;
+    const a2 = a0 + step * 0.34;
+    const a3 = a0 + step * 0.62;
+    const a4 = a0 + step * 0.78;
+    const p = [
+      [Math.cos(a0) * rootR, Math.sin(a0) * rootR],
+      [Math.cos(a1) * rootR, Math.sin(a1) * rootR],
+      [Math.cos(a2) * outerR, Math.sin(a2) * outerR],
+      [Math.cos(a3) * outerR, Math.sin(a3) * outerR],
+      [Math.cos(a4) * rootR, Math.sin(a4) * rootR],
+    ];
+    if (i === 0) shape.moveTo(p[0][0], p[0][1]);
+    else shape.lineTo(p[0][0], p[0][1]);
+    for (let k = 1; k < p.length; k++) shape.lineTo(p[k][0], p[k][1]);
+  }
+  shape.closePath();
+  if (boreR > 0.2) {
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, boreR, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 2 });
+  geo.translate(0, 0, -width / 2);
+  return new THREE.Mesh(geo, mat);
+}
+
+function makeCoilSpring(radius, height, turns, wireR, mat) {
+  const pts = [];
+  const segs = turns * 18;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ang = t * turns * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(ang) * radius, (t - 0.5) * height, Math.sin(ang) * radius));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const geo = new THREE.TubeGeometry(curve, segs, wireR, 8, false);
+  return new THREE.Mesh(geo, mat);
+}
+
+function makeRacingWheel(tireR, tireW, isRear) {
+  const g = new THREE.Group();
+  // Tire profile via LatheGeometry (sleek chamfered racing slick)
+  const rimR = tireR * 0.64;
+  const hw = tireW / 2;
+  const prof = [
+    new THREE.Vector2(rimR, -hw + 0.5),
+    new THREE.Vector2(tireR - 1.6, -hw),
+    new THREE.Vector2(tireR, -hw + 1.8),
+    new THREE.Vector2(tireR, hw - 1.8),
+    new THREE.Vector2(tireR - 1.6, hw),
+    new THREE.Vector2(rimR, hw - 0.5),
+    new THREE.Vector2(rimR, -hw + 0.5),
+  ];
+  const tireGeo = new THREE.LatheGeometry(prof, 48);
+  tireGeo.rotateX(Math.PI / 2);
+  const tire = new THREE.Mesh(tireGeo, matTire);
+  g.add(tire);
+
+  // Subtle racing sidewall accent stripe
+  const stripeGeo = new THREE.TorusGeometry(tireR * 0.80, 0.28, 8, 48);
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xff4d2e, roughness: 0.5 });
+  const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+  stripe.position.z = hw - 0.15;
+  g.add(stripe);
+
+  // Outer & inner rim barrel
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, tireW - 1.2, 36, 1, true), matRim);
+  barrel.rotation.x = Math.PI / 2;
+  g.add(barrel);
+
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(rimR - 0.3, 0.7, 12, 36), matRim);
+  lip.position.z = hw - 1.0;
+  g.add(lip);
+
+  // 6 concave Y-spokes
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(rimR - 2.6, 1.5, 1.3), matRim);
+    sp.position.set(Math.cos(a) * (rimR * 0.52), Math.sin(a) * (rimR * 0.52), hw - 2.5);
+    sp.rotation.z = a;
+    g.add(sp);
+  }
+
+  // Center hub + anodized locknut
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 4.5, 24), matRim);
+  hub.rotation.x = Math.PI / 2;
+  hub.position.z = hw - 3.2;
+  g.add(hub);
+
+  const nut = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 2.2, 6), matOrangeAnod);
+  nut.rotation.x = Math.PI / 2;
+  nut.position.z = hw - 1.0;
+  g.add(nut);
+
+  // Inner brake disc
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.78, rimR * 0.78, 1.2, 32), matBrakeDisc);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.z = -hw + 2.2;
+  g.add(disc);
+
+  return g;
+}
+
+// ============================================================================
+// 4. ASSEMBLE THE APEX-22 CAR (LOW-SLUNG MOTORSPORT ARCHITECTURE)
+// ============================================================================
+const WB = 128;        // Wheelbase (x = 0 rear axle, x = 128 front axle)
+const TIRE_R = 18.0;   // Ø36 mm racing slicks
+const TIRE_W_R = 16.0; // Wide rear slicks
+const TIRE_W_F = 13.5; // Slightly narrower front slicks
+const TRACK_R = 84.0;
+const TRACK_F = 82.0;
+
+const carRoot = new THREE.Group();
+scene.add(carRoot);
+
+// Track explode-view offsets: { obj, basePos, explodeVec }
+const explodeParts = [];
+function regExplode(obj, dx, dy, dz) {
+  explodeParts.push({ obj, base: obj.position.clone(), delta: new THREE.Vector3(dx, dy, dz) });
+}
+
+// --- A. CARBON MAIN CHASSIS MONOCOQUE PLATE (y = 4.5 .. 7.0) ---
+const chassisGroup = new THREE.Group();
+carRoot.add(chassisGroup);
+
+const deckShape = new THREE.Shape();
+// 2D shape in X-Z (extruded along Y): sleek hourglass pan-car chassis
+deckShape.moveTo(32, -32);
+deckShape.lineTo(94, -34);
+deckShape.lineTo(108, -16);
+deckShape.lineTo(142, -14);
+deckShape.lineTo(146, -8);
+deckShape.lineTo(146, 8);
+deckShape.lineTo(142, 14);
+deckShape.lineTo(108, 16);
+deckShape.lineTo(94, 34);
+deckShape.lineTo(32, 32);
+deckShape.lineTo(28, 16);
+deckShape.lineTo(28, -16);
+deckShape.closePath();
+
+const deckGeo = new THREE.ExtrudeGeometry(deckShape, {
+  depth: 2.6, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.5, bevelSegments: 2,
+});
+deckGeo.rotateX(Math.PI / 2);
+const deckMesh = new THREE.Mesh(deckGeo, matCarbon);
+deckMesh.position.y = 7.0;
+chassisGroup.add(deckMesh);
+
+// Side carbon aero floor skirts + TPU rub strips
+for (const s of [-1, 1]) {
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(58, 3.0, 9.0), matTPU);
+  skirt.position.set(63, 6.2, s * 39.5);
+  chassisGroup.add(skirt);
+
+  // Side accent rail
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(56, 3.6, 2.2), matOrangeAnod);
+  rail.position.set(63, 8.8, s * 33.5);
+  chassisGroup.add(rail);
+}
+
+// Rear shock tower bulkhead on main chassis (x = 34)
+const tower = new THREE.Mesh(new THREE.BoxGeometry(3.5, 22, 16), matCarbon);
+tower.position.set(34, 18, 0);
+chassisGroup.add(tower);
+
+// --- B. FLEXIBLE T-PLATE (y = 4.6) ---
+const tPlateGroup = new THREE.Group();
+carRoot.add(tPlateGroup);
+const tpShape = new THREE.Shape();
+tpShape.moveTo(5, -17);
+tpShape.lineTo(20, -17);
+tpShape.lineTo(22, -6);
+tpShape.lineTo(36, -6);
+tpShape.lineTo(38, -14);
+tpShape.lineTo(50, -14);
+tpShape.lineTo(50, 14);
+tpShape.lineTo(38, 14);
+tpShape.lineTo(36, 6);
+tpShape.lineTo(22, 6);
+tpShape.lineTo(20, 17);
+tpShape.lineTo(5, 17);
+tpShape.closePath();
+const tpGeo = new THREE.ExtrudeGeometry(tpShape, { depth: 1.6, bevelEnabled: true, bevelThickness: 0.15, bevelSize: 0.15 });
+tpGeo.rotateX(Math.PI / 2);
+const tpMesh = new THREE.Mesh(tpGeo, matOrangeAnod);
+tpMesh.position.y = 5.4;
+tPlateGroup.add(tpMesh);
+regExplode(tPlateGroup, 0, -24, 0);
+
+// --- C. REAR MOTOR POD + 260 MOTOR + M0.5 GEARS + STRAIGHT AXLE + DIFFUSER ---
+const rearPodGroup = new THREE.Group();
+carRoot.add(rearPodGroup);
+regExplode(rearPodGroup, -36, 0, 0);
+
+// Pod floor & sculpted side bulkheads
+const podFloor = new THREE.Mesh(new THREE.BoxGeometry(38, 2.4, 52), matCarbon);
+podFloor.position.set(8, 6.2, 0);
+rearPodGroup.add(podFloor);
+
+for (const s of [-1, 1]) {
+  const wallShape = new THREE.Shape();
+  wallShape.moveTo(-12, 5);
+  wallShape.lineTo(27, 5);
+  wallShape.lineTo(27, 32);
+  wallShape.lineTo(4, 34);
+  wallShape.lineTo(-12, 24);
+  wallShape.closePath();
+  const wallGeo = new THREE.ExtrudeGeometry(wallShape, { depth: 3.6, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.4 });
+  wallGeo.translate(0, 0, -1.8);
+  const wall = new THREE.Mesh(wallGeo, matDarkPlastic);
+  wall.position.z = s * 24.5;
+  rearPodGroup.add(wall);
+
+  // 684ZZ bearing outer race detail
+  const brg = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 4.4, 24), matAlloy);
+  brg.rotation.x = Math.PI / 2;
+  brg.position.set(0, TIRE_R, s * 25.0);
+  rearPodGroup.add(brg);
+}
+
+// Pod anodized top bridge
+const podBridge = new THREE.Mesh(new THREE.BoxGeometry(16, 2.6, 52), matOrangeAnod);
+podBridge.position.set(17, 32.5, 0);
+rearPodGroup.add(podBridge);
+
+// Center coil-over pitch damper between chassis tower (x=34, y=28) and pod bridge (x=17, y=32.5)
+const shockGroup = new THREE.Group();
+shockGroup.position.set(25.5, 30.2, 0);
+shockGroup.rotation.z = Math.atan2(32.5 - 28.0, 17 - 34) + Math.PI / 2;
+const shockBody = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 10, 20), matOrangeAnod);
+shockBody.position.y = 3;
+shockGroup.add(shockBody);
+const shockShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 18, 12), matAlloy);
+shockGroup.add(shockShaft);
+const shockSpring = makeCoilSpring(3.4, 13, 6, 0.55, matAlloy);
+shockGroup.add(shockSpring);
+rearPodGroup.add(shockGroup);
+
+// 260 Brushed Motor (x = 15.5, y = 21.5, transverse)
+const motorGroup = new THREE.Group();
+motorGroup.position.set(15.5, 21.5, 3.0);
+const motCan = new THREE.Mesh(new THREE.CylinderGeometry(12.0, 12.0, 27, 36), matAlloy);
+motCan.rotation.x = Math.PI / 2;
+motorGroup.add(motCan);
+const motEndbell = new THREE.Mesh(new THREE.CylinderGeometry(11.6, 11.6, 3.2, 32), matDarkPlastic);
+motEndbell.rotation.x = Math.PI / 2;
+motEndbell.position.z = 14.5;
+motorGroup.add(motEndbell);
+// Motor cooling ring accent
+const motBand = new THREE.Mesh(new THREE.CylinderGeometry(12.15, 12.15, 6.0, 36), matOrangeAnod);
+motBand.rotation.x = Math.PI / 2;
+motorGroup.add(motBand);
+rearPodGroup.add(motorGroup);
+
+// Spinning Pinion (12T brass)
+const pinionPivot = new THREE.Group();
+pinionPivot.position.set(15.5, 21.5, -16.0);
+const pinionMesh = makeGear(12, 0.5, 4.5, 1.0, matBrass);
+pinionPivot.add(pinionMesh);
+rearPodGroup.add(pinionPivot);
+
+// Spinning Rear Axle + 52T Spur Gear + Rear Wheels
+const rearAxleSpin = new THREE.Group();
+rearAxleSpin.position.set(0, TIRE_R, 0);
+rearPodGroup.add(rearAxleSpin);
+
+const axleRod = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, TRACK_R + 6, 20), matAlloy);
+axleRod.rotation.x = Math.PI / 2;
+rearAxleSpin.add(axleRod);
+
+const spurMesh = makeGear(52, 0.5, 4.5, 2.0, matNylonSpur);
+spurMesh.position.z = -16.0;
+rearAxleSpin.add(spurMesh);
+
+const wheelRL = makeRacingWheel(TIRE_R, TIRE_W_R, true);
+wheelRL.position.z = -TRACK_R / 2;
+wheelRL.rotation.y = Math.PI;
+rearAxleSpin.add(wheelRL);
+
+const wheelRR = makeRacingWheel(TIRE_R, TIRE_W_R, true);
+wheelRR.position.z = TRACK_R / 2;
+rearAxleSpin.add(wheelRR);
+
+// Sculpted Rear Diffuser & TPU Crash Bar + F1 Rain-Light
+const diffuser = new THREE.Group();
+rearPodGroup.add(diffuser);
+const diffBase = new THREE.Mesh(new THREE.BoxGeometry(16, 3.0, 74), matTPU);
+diffBase.position.set(-18, 6.5, 0);
+diffBase.rotation.z = -0.18;
+diffuser.add(diffBase);
+for (const fz of [-24, -12, 0, 12, 24]) {
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(14, 7.5, 1.6), matCarbon);
+  fin.position.set(-18, 8.8, fz);
+  diffuser.add(fin);
+}
+// F1 central red LED brake/rain bar
+const rainLight = new THREE.Mesh(new THREE.BoxGeometry(1.8, 5.5, 10.0), matTaillight);
+rainLight.position.set(-25.8, 10.5, 0);
+diffuser.add(rainLight);
+
+// --- D. FRONT INDEPENDENT KINGPIN-COIL SUSPENSION + STEERING + FRONT WING ---
+const frontGroup = new THREE.Group();
+carRoot.add(frontGroup);
+regExplode(frontGroup, 34, 0, 0);
+
+// Front carbon bulkhead
+const fBulk = new THREE.Mesh(new THREE.BoxGeometry(20, 17, 26), matDarkPlastic);
+fBulk.position.set(WB, 15.5, 0);
+frontGroup.add(fBulk);
+
+// Upper & lower carbon wishbone-style kingpin arms
+for (const s of [-1, 1]) {
+  const lowArm = new THREE.Mesh(new THREE.BoxGeometry(10, 2.4, 24), matCarbon);
+  lowArm.position.set(WB, 9.5, s * 20);
+  frontGroup.add(lowArm);
+
+  const upArm = new THREE.Mesh(new THREE.BoxGeometry(8, 2.2, 23), matCarbon);
+  upArm.position.set(WB - 1.2, 25.0, s * 19.5);
+  frontGroup.add(upArm);
+
+  // Vertical kingpin rod (5 deg caster)
+  const kp = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 20, 12), matAlloy);
+  kp.position.set(WB - 0.5, 17.5, s * 29.0);
+  kp.rotation.z = 0.087;
+  frontGroup.add(kp);
+
+  // Visible coil spring over kingpin
+  const fSpring = makeCoilSpring(2.6, 8.0, 5, 0.45, matOrangeAnod);
+  fSpring.position.set(WB - 0.9, 21.5, s * 29.0);
+  fSpring.rotation.z = 0.087;
+  frontGroup.add(fSpring);
+}
+
+// Front Steerable Knuckles + Front Wheels (Left & Right)
+const steerPivots = [];
+const frontWheelSpins = [];
+for (const s of [-1, 1]) {
+  const pivot = new THREE.Group();
+  pivot.position.set(WB, TIRE_R, s * 29.0);
+  frontGroup.add(pivot);
+  steerPivots.push({ pivot, side: s });
+
+  const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 8.5, 18), matOrangeAnod);
+  pivot.add(knuckle);
+
+  // Brake caliper accent
+  const cal = new THREE.Mesh(new THREE.BoxGeometry(4.5, 7.0, 3.2), matOrangeAnod);
+  cal.position.set(-4.2, 1.5, s * 6.5);
+  pivot.add(cal);
+
+  // Ackermann steering arm
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(11.0, 2.6, 3.2), matOrangeAnod);
+  arm.position.set(-5.5, 0, -s * 2.0);
+  arm.rotation.y = s * 0.22;
+  pivot.add(arm);
+
+  // Spinning front wheel
+  const wSpin = new THREE.Group();
+  wSpin.position.set(0, 0, s * (TRACK_F / 2 - 29.0));
+  const wf = makeRacingWheel(TIRE_R, TIRE_W_F, false);
+  if (s < 0) wf.rotation.y = Math.PI;
+  wSpin.add(wf);
+  pivot.add(wSpin);
+  frontWheelSpins.push(wSpin);
+}
+
+// Steering Tie-Rods (connect servo horn to knuckles)
+const tieRods = [];
+for (const s of [-1, 1]) {
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 26, 10), matAlloy);
+  rod.rotation.x = Math.PI / 2;
+  rod.position.set(WB - 10, TIRE_R, s * 14);
+  frontGroup.add(rod);
+  tieRods.push({ rod, side: s });
+}
+
+// Multi-element F1/LMP Front Wing + TPU Crash Lip
+const fWingGroup = new THREE.Group();
+frontGroup.add(fWingGroup);
+const mainPlane = new THREE.Mesh(new THREE.BoxGeometry(18, 2.2, 92), matCarbon);
+mainPlane.position.set(152, 6.2, 0);
+mainPlane.rotation.z = 0.08;
+fWingGroup.add(mainPlane);
+
+const upperFlap = new THREE.Mesh(new THREE.BoxGeometry(8, 1.6, 86), matBody);
+upperFlap.position.set(147, 9.2, 0);
+upperFlap.rotation.z = 0.28;
+fWingGroup.add(upperFlap);
+
+// TPU front bumper edge
+const tpuLip = new THREE.Mesh(new THREE.BoxGeometry(4.5, 4.2, 94), matTPU);
+tpuLip.position.set(161.5, 6.8, 0);
+fWingGroup.add(tpuLip);
+
+// Wing endplates
+for (const s of [-1, 1]) {
+  const ep = new THREE.Mesh(new THREE.BoxGeometry(22, 11.5, 2.2), matCarbon);
+  ep.position.set(151, 10.5, s * 46.5);
+  fWingGroup.add(ep);
+}
+
+// --- E. LOW-CG ELECTRONICS BAY: 2S BATTERY + STAGE 2 CORE/BREAKOUT + 17G SERVO ---
+const elecGroup = new THREE.Group();
+carRoot.add(elecGroup);
+regExplode(elecGroup, 0, 26, 0);
+
+// 2S 500-850mAh LiPo Battery (transverse, right behind PCB, x = 40..70, y = 7..22)
+const bat = new THREE.Mesh(new THREE.BoxGeometry(29, 14.5, 56), matBattery);
+bat.position.set(53, 14.5, 0);
+elecGroup.add(bat);
+// Carbon quick-swap battery strap
+const strap = new THREE.Mesh(new THREE.BoxGeometry(8, 15.6, 58), matCarbon);
+strap.position.set(53, 14.8, 0);
+elecGroup.add(strap);
+
+// Stage 2 Breakout PCB (x = 72..100, y = 8..10) + Core Board (24x36, y = 14..17)
+const brkPcb = new THREE.Mesh(new THREE.BoxGeometry(28, 1.6, 44), matPCB);
+brkPcb.position.set(85, 9.2, 0);
+elecGroup.add(brkPcb);
+
+const corePcb = new THREE.Mesh(new THREE.BoxGeometry(24, 1.6, 36), matPCB);
+corePcb.position.set(85, 14.5, 0);
+elecGroup.add(corePcb);
+
+// ESP32-S3-MINI-1 metallic RF shield + USB-C port + Status LED
+const s3Shield = new THREE.Mesh(new THREE.BoxGeometry(13, 2.4, 15), matAlloy);
+s3Shield.position.set(85, 16.5, 4);
+elecGroup.add(s3Shield);
+const usbC = new THREE.Mesh(new THREE.BoxGeometry(7, 3.0, 9), matAlloy);
+usbC.position.set(85, 16.5, -16);
+elecGroup.add(usbC);
+const statusLed = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.2, 2.0), matStatusLed);
+statusLed.position.set(78, 16.0, 0);
+elecGroup.add(statusLed);
+
+// 17g Low-Profile Steering Servo (x = 104..118, y = 7..20)
+const servoBody = new THREE.Mesh(new THREE.BoxGeometry(13.5, 13.0, 28), matDarkPlastic);
+servoBody.position.set(110, 14.0, 0);
+elecGroup.add(servoBody);
+
+const servoHornPivot = new THREE.Group();
+servoHornPivot.position.set(110, 21.2, 0);
+const horn = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.2, 16), matOrangeAnod);
+servoHornPivot.add(horn);
+elecGroup.add(servoHornPivot);
+
+// --- F. FPV POD: WALKSNAIL ASCENT LITE+ VTX + 2507 FAN + DRIVER CAM + IR LED ---
+const fpvGroup = new THREE.Group();
+carRoot.add(fpvGroup);
+regExplode(fpvGroup, 0, 48, 0);
+
+// Walksnail VTX (over battery at x = 56, y = 24..32)
+const vtxBody = new THREE.Mesh(new THREE.BoxGeometry(23.5, 7.5, 23.5), matAlloy);
+vtxBody.position.set(56, 27.5, 0);
+fpvGroup.add(vtxBody);
+// Heatsink fins on VTX
+for (let i = -3; i <= 3; i++) {
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(23.5, 1.8, 1.0), matDarkPlastic);
+  fin.position.set(56, 31.8, i * 3.0);
+  fpvGroup.add(fin);
+}
+
+// 2507 Cooling Fan right over VTX (y = 33.5..40.5)
+const fanHousing = new THREE.Mesh(new THREE.BoxGeometry(25, 6.5, 25), matDarkPlastic);
+fanHousing.position.set(56, 36.8, 0);
+fpvGroup.add(fanHousing);
+const fanBlades = new THREE.Group();
+fanBlades.position.set(56, 37.2, 0);
+const fanHub = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 4, 16), matOrangeAnod);
+fanBlades.add(fanHub);
+for (let i = 0; i < 7; i++) {
+  const a = (i / 7) * Math.PI * 2;
+  const bl = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.8, 2.6), matAlloy);
+  bl.position.set(Math.cos(a) * 5.6, 0, Math.sin(a) * 5.6);
+  bl.rotation.y = -a;
+  bl.rotation.x = 0.45;
+  fanBlades.add(bl);
+}
+fpvGroup.add(fanBlades);
+
+// Walksnail Camera (low driver's-eye height: x = 86, y = 30.0!)
+const camBody = new THREE.Mesh(new THREE.BoxGeometry(12, 12, 14), matDarkPlastic);
+camBody.position.set(86, 30.0, 0);
+fpvGroup.add(camBody);
+const lensBarrel = new THREE.Mesh(new THREE.CylinderGeometry(5.0, 5.2, 7.0, 24), matDarkPlastic);
+lensBarrel.rotation.z = Math.PI / 2;
+lensBarrel.position.set(94.5, 30.0, 0);
+fpvGroup.add(lensBarrel);
+const lensGlass = new THREE.Mesh(new THREE.SphereGeometry(4.4, 24, 16), matCanopyGlass);
+lensGlass.scale.set(0.4, 1, 1);
+lensGlass.position.set(97.5, 30.0, 0);
+fpvGroup.add(lensGlass);
+
+// Rear VTX Coax Antenna
+const antMast = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 16, 12), matDarkPlastic);
+antMast.position.set(40, 38, -11);
+antMast.rotation.z = 0.28;
+fpvGroup.add(antMast);
+const antTip = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 6, 16), matOrangeAnod);
+antTip.position.set(37.8, 46, -11);
+antTip.rotation.z = 0.28;
+fpvGroup.add(antTip);
+
+// 940 nm IR Lap Transponder LED on top of airbox (unobstructed straight up!)
+const irLed = new THREE.Mesh(new THREE.SphereGeometry(2.0, 16, 12), matIrLed);
+irLed.position.set(48, 44.5, 0);
+fpvGroup.add(irLed);
+
+// --- G. SCULPTED MOTORSPORT AERO BODY + HALO COCKPIT + REAR WING ---
+const bodyGroup = new THREE.Group();
+carRoot.add(bodyGroup);
+regExplode(bodyGroup, 0, 70, 0);
+
+// Tapered F1/LMP Nose Cone (extruded side profile: x = 86 .. 152)
+const noseProfile = new THREE.Shape();
+noseProfile.moveTo(86, 22);
+noseProfile.lineTo(148, 12);
+noseProfile.lineTo(154, 10.5);
+noseProfile.lineTo(154, 8.0);
+noseProfile.lineTo(86, 14);
+noseProfile.closePath();
+const noseGeo = new THREE.ExtrudeGeometry(noseProfile, {
+  depth: 22, bevelEnabled: true, bevelThickness: 3.5, bevelSize: 2.2, bevelSegments: 4,
+});
+noseGeo.translate(0, 0, -11);
+const noseMesh = new THREE.Mesh(noseGeo, matBody);
+bodyGroup.add(noseMesh);
+
+// Sculpted Sidepods (Left & Right, sweeping around battery & electronics with air intakes)
+for (const s of [-1, 1]) {
+  const podProf = new THREE.Shape();
+  podProf.moveTo(32, 9);
+  podProf.lineTo(94, 9);
+  podProf.lineTo(98, 18);
+  podProf.lineTo(84, 24);
+  podProf.lineTo(42, 23);
+  podProf.lineTo(28, 15);
+  podProf.closePath();
+  const podGeo = new THREE.ExtrudeGeometry(podProf, {
+    depth: 11, bevelEnabled: true, bevelThickness: 2.5, bevelSize: 2.0, bevelSegments: 4,
+  });
+  podGeo.translate(0, 0, -5.5);
+  const sidePod = new THREE.Mesh(podGeo, matBody);
+  sidePod.position.z = s * 31.0;
+  bodyGroup.add(sidePod);
+
+  // LED DRL Headlight strip embedded in sidepod leading edge
+  const drl = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.2, 10.0), matHeadlight);
+  drl.position.set(98.5, 16.5, s * 31.0);
+  drl.rotation.y = -s * 0.25;
+  bodyGroup.add(drl);
+}
+
+// Sleek Formula Halo / Airbox Roll Hoop sweeping over FPV cam & VTX (height ~46 mm!)
+const haloPts = [
+  new THREE.Vector3(38, 22, -16),
+  new THREE.Vector3(46, 42, -15),
+  new THREE.Vector3(78, 42, -13),
+  new THREE.Vector3(106, 22, -8),
+];
+for (const s of [-1, 1]) {
+  const curve = new THREE.CatmullRomCurve3(haloPts.map(p => new THREE.Vector3(p.x, p.y, p.z * s)));
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 2.3, 12, false), matBody);
+  bodyGroup.add(tube);
+}
+// Airbox roof bridge + central dorsal shark-fin (LMP signature!)
+const roofCap = new THREE.Mesh(new THREE.BoxGeometry(30, 3.0, 30), matBody);
+roofCap.position.set(58, 43.0, 0);
+bodyGroup.add(roofCap);
+
+// Vent slot cutout illusion on roof cap over 2507 fan
+const ventGrille = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 11.5, 3.3, 24), matDarkPlastic);
+ventGrille.position.set(56, 43.1, 0);
+bodyGroup.add(ventGrille);
+
+// LMP Dorsal Shark Fin sweeping from airbox to rear wing
+const finProf = new THREE.Shape();
+finProf.moveTo(43, 44);
+finProf.lineTo(14, 41);
+finProf.lineTo(-10, 36);
+finProf.lineTo(-10, 26);
+finProf.lineTo(43, 30);
+finProf.closePath();
+const finGeo = new THREE.ExtrudeGeometry(finProf, { depth: 2.0, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.4 });
+finGeo.translate(0, 0, -1.0);
+const sharkFin = new THREE.Mesh(finGeo, matBody);
+bodyGroup.add(sharkFin);
+
+// Swan-Neck Rear Wing (low-drag GT/LMP style at x = -18, y = 45)
+const rwMain = new THREE.Mesh(new THREE.BoxGeometry(16, 2.0, 86), matCarbon);
+rwMain.position.set(-18, 44.5, 0);
+rwMain.rotation.z = -0.14;
+bodyGroup.add(rwMain);
+
+for (const s of [-1, 1]) {
+  const rwEp = new THREE.Mesh(new THREE.BoxGeometry(20, 14, 2.0), matBody);
+  rwEp.position.set(-18, 42.5, s * 43.5);
+  bodyGroup.add(rwEp);
+
+  // Swan-neck pylons
+  const pylon = new THREE.Mesh(new THREE.BoxGeometry(7, 16, 2.0), matCarbon);
+  pylon.position.set(-12, 36.5, s * 11);
+  pylon.rotation.z = 0.25;
+  bodyGroup.add(pylon);
+}
+
+shadow(carRoot);
+
+// ============================================================================
+// 5. INTERACTIVE CONTROLS & CAMERA PRESETS
+// ============================================================================
+const CAM_PRESETS = {
+  hero:  { pos: [225, 108, 175], target: [64, 20, 0] },
+  side:  { pos: [64, 34, 255],   target: [64, 22, 0] },
+  top:   { pos: [64, 275, 12],   target: [64, 15, 0] },
+  rear:  { pos: [-115, 76, 105], target: [16, 20, 0] },
+  front: { pos: [235, 62, -95],  target: [122, 18, 0] },
+  fpv:   { pos: [98, 31.5, 0],   target: [260, 16, 0] },
+};
+
+let camAnim = null;
+let isFpvMode = false;
+const fpvHud = document.getElementById("fpvHud");
+
+function goCam(name) {
+  const p = CAM_PRESETS[name];
+  if (!p) return;
+  isFpvMode = (name === "fpv");
+  fpvHud.classList.toggle("on", isFpvMode);
+  camAnim = {
+    t: 0,
+    p0: camera.position.clone(),
+    p1: new THREE.Vector3(...p.pos),
+    t0: controls.target.clone(),
+    t1: new THREE.Vector3(...p.target),
+  };
+}
+
+document.querySelectorAll("#camBtns button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#camBtns button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    goCam(btn.dataset.cam);
+  });
+});
+
+// Body mode: solid / xray / naked
+document.querySelectorAll("#bodyBtns button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#bodyBtns button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const m = btn.dataset.body;
+    bodyGroup.visible = (m !== "naked");
+    matBody.transparent = (m === "xray");
+    matBody.opacity = (m === "xray") ? 0.24 : 1.0;
+    matBody.depthWrite = (m !== "xray");
+    matBody.needsUpdate = true;
+  });
+});
+
+// Livery color swatches
+document.querySelectorAll("#liverySwatches .swatch").forEach(sw => {
+  sw.addEventListener("click", () => {
+    document.querySelectorAll("#liverySwatches .swatch").forEach(s => s.classList.remove("active"));
+    sw.classList.add("active");
+    matBody.color.set(sw.dataset.color);
+  });
+});
+
+// Sliders & toggles
+let explodeTarget = 0, explodeCurr = 0;
+let steerDeg = 0;
+let driveOn = true, suspOn = false, lightsOn = true, spinOn = false;
+
+const slExplode = document.getElementById("slExplode");
+const outExplode = document.getElementById("outExplode");
+slExplode.addEventListener("input", () => {
+  explodeTarget = slExplode.value / 100;
+  outExplode.textContent = `${slExplode.value}%`;
+});
+
+const slSteer = document.getElementById("slSteer");
+const outSteer = document.getElementById("outSteer");
+slSteer.addEventListener("input", () => {
+  steerDeg = Number(slSteer.value);
+  outSteer.textContent = `${steerDeg > 0 ? "+" : ""}${steerDeg}°`;
+});
+
+function bindToggle(id, getter, setter) {
+  const el = document.getElementById(id);
+  el.addEventListener("click", () => {
+    setter(!getter());
+    el.classList.toggle("active", getter());
+  });
+}
+bindToggle("btnDrive", () => driveOn, v => driveOn = v);
+bindToggle("btnSusp", () => suspOn, v => suspOn = v);
+bindToggle("btnLights", () => lightsOn, v => {
+  lightsOn = v;
+  matHeadlight.emissiveIntensity = v ? 3.0 : 0.0;
+  matTaillight.emissiveIntensity = v ? 3.2 : 0.0;
+  matIrLed.emissiveIntensity = v ? 2.2 : 0.0;
+  matStatusLed.emissiveIntensity = v ? 2.5 : 0.0;
+});
+bindToggle("btnSpin", () => spinOn, v => spinOn = v);
+
+// ============================================================================
+// 6. ANIMATION LOOP
+// ============================================================================
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // Smooth camera transition
+  if (camAnim) {
+    camAnim.t = Math.min(1, camAnim.t + dt * 2.6);
+    const e = 1 - Math.pow(1 - camAnim.t, 3);
+    camera.position.lerpVectors(camAnim.p0, camAnim.p1, e);
+    controls.target.lerpVectors(camAnim.t0, camAnim.t1, e);
+    if (camAnim.t >= 1) camAnim = null;
+  }
+
+  // Auto-orbit turntable
+  controls.autoRotate = spinOn && !isFpvMode;
+  controls.autoRotateSpeed = 1.4;
+  controls.update();
+
+  // Smooth exploded view
+  explodeCurr += (explodeTarget - explodeCurr) * Math.min(1, dt * 8);
+  for (const p of explodeParts) {
+    p.obj.position.copy(p.base).addScaledVector(p.delta, explodeCurr);
+  }
+
+  // Real-time Ackermann steering linkage
+  const rad = THREE.MathUtils.degToRad(steerDeg);
+  for (const sp of steerPivots) {
+    // Inner wheel turns slightly sharper (Ackermann)
+    const ack = (steerDeg * sp.side > 0) ? 1.12 : 0.90;
+    sp.pivot.rotation.y = -rad * ack;
+  }
+  servoHornPivot.rotation.y = -rad * 0.95;
+  for (const tr of tieRods) {
+    tr.rod.position.x = WB - 10 + Math.sin(rad) * 3.5 * tr.side;
+  }
+
+  // Drivetrain & cooling fan spin
+  if (driveOn) {
+    const wheelSpeed = 8.0 * dt;
+    rearAxleSpin.rotation.z -= wheelSpeed;
+    pinionPivot.rotation.z += wheelSpeed * (52 / 12);
+    for (const fw of frontWheelSpins) fw.rotation.z -= wheelSpeed;
+    fanBlades.rotation.y += 28.0 * dt;
+  }
+
+  // Suspension pitch/roll & front kingpin compression demo
+  if (suspOn) {
+    const pitch = Math.sin(t * 4.5) * 0.065;
+    const roll = Math.cos(t * 3.2) * 0.055;
+    rearPodGroup.rotation.z = pitch;
+    rearPodGroup.rotation.x = roll;
+    for (const sp of steerPivots) {
+      sp.pivot.position.y = TIRE_R + Math.sin(t * 5.0 + sp.side) * 2.2;
+    }
+  } else {
+    rearPodGroup.rotation.z *= 0.88;
+    rearPodGroup.rotation.x *= 0.88;
+    for (const sp of steerPivots) {
+      sp.pivot.position.y += (TIRE_R - sp.pivot.position.y) * 0.15;
+    }
+  }
+
+  // Subtle IR beacon pulse when lights are on
+  if (lightsOn) {
+    matIrLed.emissiveIntensity = 1.6 + Math.sin(t * 12) * 0.9;
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>

@@ -74,6 +74,22 @@ Each setting is set with the wheel or the pedals while the car is running:
 
 While you set one of them, that setting itself is left out. What you see is the position before it is applied.
 
+### Driving modes: race and drift
+
+Each car has two modes. Switch them under 驾驶模式 at the bottom of the setup's car tab; the choice is saved with the car. The dashboard shows the mode as an icon in the battery row: a chequered flag for race, a curved arrow for drift.
+
+| | RACE | DRIFT |
+|---|---|---|
+| Wheel range, expo | The existing pair | A second pair, default 360° and 0 %. The handling tab shows which mode you are editing next to the titles |
+| Throttle | The driving model: about 0.3 s to full, about 2.5 s to coast down | Direct: the pedal times the gear's cap goes straight out, and lifting drops it to zero at once. A stab of throttle kicks the tail out; lifting lets it grip. The brake, R and the dashboard speed still go by the driving model's estimate |
+| Gyro on the car | `gyro` (50 % now) | `gyrodrift` (default 80 %), which counter-steers as soon as the tail steps out |
+
+Trim, end points, dead bands and reversing describe the car's mechanics, so both modes share them.
+
+The mode reaches the car on CH6: low is race, high is drift, and the car picks its gyro gain from it (the car's `status` has a `mode` line). Gear caps are the same in both modes.
+
+Tyres matter most for drifting: rubber grips too well, and hard plastic drift tyres help more than any setting.
+
 ## Force feedback
 
 Both bases get the same three effects:

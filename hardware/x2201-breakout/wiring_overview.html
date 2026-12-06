@@ -1,0 +1,372 @@
+<title>X2201 V2 接线图</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* layout: one wide wiring diagram with a mode switch, then the connector pin tables and the outside-ESC steps */
+:root {
+  --bg: #f2f4f3; --panel: #ffffff; --fg: #17211d; --muted: #5d6b65; --line: #c9d3cf;
+  --core: #e2ebf4; --core-ink: #2f5f8f; --brk: #e4efe6; --brk-ink: #2f7a4f;
+  --pwr: #c8372d; --gnd: #3a4440; --sig: #2563b8; --mot: #c97410; --ffc: #7b52c7; --dim: #a8b3ae;
+  --chip: #eef1f0;
+  --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121715; --panel: #1a211e; --fg: #e6ece9; --muted: #95a39d; --line: #2e3833;
+  --core: #1d2a36; --core-ink: #8fb8e0; --brk: #1c2b22; --brk-ink: #7cc79a;
+  --pwr: #f06a5f; --gnd: #b8c2bd; --sig: #6ea4f0; --mot: #f0a24a; --ffc: #b393f0; --dim: #4d5853;
+  --chip: #222b27; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121715; --panel: #1a211e; --fg: #e6ece9; --muted: #95a39d; --line: #2e3833;
+  --core: #1d2a36; --core-ink: #8fb8e0; --brk: #1c2b22; --brk-ink: #7cc79a;
+  --pwr: #f06a5f; --gnd: #b8c2bd; --sig: #6ea4f0; --mot: #f0a24a; --ffc: #b393f0; --dim: #4d5853;
+  --chip: #222b27; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.6; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px; }
+h1 { font-size: 1.7rem; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h2 { font-size: 1.15rem; margin: 0 0 10px; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lead { color: var(--muted); }
+header { display: grid; gap: 8px; }
+.switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.switch span { color: var(--muted); font-size: .9rem; margin-right: 4px; }
+.switch button { font: inherit; font-size: .92rem; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); cursor: pointer; }
+.switch button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.switch button:focus-visible { outline: 2px solid var(--sig); outline-offset: 2px; }
+.diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+.diagram svg { display: block; min-width: 980px; width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px 22px; font-size: .88rem; color: var(--muted); }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+.note { padding: 12px 14px; border-left: 3px solid var(--mot); background: var(--chip); border-radius: 0 6px 6px 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.card h3 { font-size: 1rem; margin: 0 0 2px; }
+.card .where { color: var(--muted); font-size: .85rem; margin-bottom: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: .82rem; }
+td.pin { font-family: var(--mono); font-variant-numeric: tabular-nums; width: 2.6em; }
+.tag { display: inline-block; font-family: var(--mono); font-size: .78rem; padding: 0 6px; border-radius: 4px; background: var(--chip); }
+.tblwrap { overflow-x: auto; }
+ol.steps { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 72ch; }
+.mode-esc-only { display: none; }
+body[data-mode="esc"] .mode-esc-only { display: revert; }
+body[data-mode="esc"] .mode-stock-only { display: none; }
+/* svg */
+svg text { font-family: var(--sans); fill: var(--fg); }
+svg .mono { font-family: var(--mono); }
+svg .small { font-size: 12px; fill: var(--muted); }
+svg .lbl { font-size: 13px; }
+svg .ttl { font-size: 15px; font-weight: 700; }
+.w { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.w.pwr { stroke: var(--pwr); } .w.gnd { stroke: var(--gnd); } .w.sig { stroke: var(--sig); }
+.w.mot { stroke: var(--mot); stroke-width: 3.5; } .w.ffc { stroke: var(--ffc); stroke-width: 10; opacity: .55; }
+.w.cut { stroke: var(--dim); stroke-dasharray: 5 5; }
+.box { stroke-width: 1.5; }
+.dev { fill: var(--panel); stroke: var(--line); }
+.core { fill: var(--core); stroke: var(--core-ink); }
+.brk { fill: var(--brk); stroke: var(--brk-ink); }
+.conn { fill: var(--panel); stroke: var(--fg); stroke-width: 1.2; }
+.pad { fill: #d9a441; stroke: none; }
+.esc-part { transition: opacity .25s; }
+body[data-mode="stock"] svg .esc-part { opacity: 0; pointer-events: none; }
+body[data-mode="esc"] svg .stock-part { opacity: 0; }
+body[data-mode="esc"] svg .stock-dim { opacity: .35; }
+@media (prefers-reduced-motion: reduce) { .esc-part { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>X2201 V2：核心板 + 接线板怎么接</h1>
+    <p class="lead">核心板（ESP32-S3、电调、5V 降压）粘在车架左侧的外壳里，接线板锁在原来主板的 M2 凸台上，两块之间一条 30 针排线。电池和驱动电机只接核心板；所有小电流的外设都插在接线板上。</p>
+  </header>
+
+  <div class="switch" role="group" aria-label="驱动方式">
+    <span>驱动电机由谁推：</span>
+    <button type="button" id="btn-stock" aria-pressed="true">核心板自带电调（原车电机）</button>
+    <button type="button" id="btn-esc" aria-pressed="false">外挂电调</button>
+  </div>
+
+  <p class="mode-stock-only note">现在显示：<b>核心板自带电调</b>。核心板上的 DRV8874 直接推原车驱动电机，电机的 XH2.54 2P 插头接到核心板 MA / MB 焊盘焊出来的转接线上。接线板上的电调插座 J6 空着。</p>
+  <p class="mode-esc-only note">现在显示：<b>外挂电调</b>。电池同时供核心板和电调；电调推电机；接线板 J6 只焊一根油门信号线，地走电池负极。核心板的 MA / MB 不接，DRV8874 闲置。</p>
+
+  <div class="diagram">
+    <svg viewBox="0 0 1120 700" role="img" aria-label="核心板和接线板的接线图">
+      <!-- battery -->
+      <rect class="box dev" x="30" y="40" width="160" height="70" rx="8"/>
+      <text class="ttl" x="46" y="68">2S 锂电池</text>
+      <text class="small" x="46" y="90">6–8.4 V，唯一的电源入口</text>
+
+      <!-- outside ESC -->
+      <g class="esc-part">
+        <rect class="box dev" x="300" y="24" width="210" height="96" rx="8"/>
+        <text class="ttl" x="316" y="50">外挂有刷电调</text>
+        <text class="small" x="316" y="72">电源线直接接电池</text>
+        <text class="small" x="316" y="92">只接 S（油门）一根线</text>
+        <text class="small" x="316" y="110" style="fill:var(--pwr)">G、V 都不接</text>
+      </g>
+
+      <!-- drive motor -->
+      <rect class="box dev" x="30" y="590" width="190" height="74" rx="8"/>
+      <text class="ttl" x="46" y="618">后轮驱动电机</text>
+      <text class="small" x="46" y="640">原车 XH2.54 2P 插头</text>
+
+      <!-- core board -->
+      <rect class="box core" x="250" y="180" width="230" height="330" rx="10"/>
+      <text class="ttl" x="268" y="208" style="fill:var(--core-ink)">核心板 V2</text>
+      <text class="small" x="268" y="228">24 × 36 mm，6 层，已下单</text>
+      <text class="lbl" x="268" y="262">ESP32-S3-MINI-1 · 陀螺仪</text>
+      <text class="lbl" x="268" y="284">DRV8874 有刷电调</text>
+      <text class="lbl" x="268" y="306">5V 降压，约 2–2.5 A</text>
+      <text class="lbl" x="268" y="328">电池防反接 Q1</text>
+      <text class="lbl" x="268" y="350">图传电源开关 Q2</text>
+      <!-- pads -->
+      <rect class="pad" x="242" y="226" width="16" height="12" rx="2"/><text class="lbl mono" x="214" y="222" text-anchor="end">BAT+</text>
+      <rect class="pad" x="242" y="256" width="16" height="12" rx="2"/><text class="lbl mono" x="214" y="270" text-anchor="end">BAT−</text>
+      <rect class="pad" x="242" y="436" width="16" height="12" rx="2"/><text class="lbl mono" x="268" y="447">MA</text>
+      <rect class="pad" x="242" y="466" width="16" height="12" rx="2"/><text class="lbl mono" x="268" y="477">MB</text>
+      <text class="small" x="268" y="494">电池、电机焊盘在背面，直接焊线</text>
+      <!-- usb -->
+      <rect class="conn" x="340" y="504" width="50" height="14" rx="4"/><text class="small" x="365" y="540" text-anchor="middle">USB-C（车尾）</text>
+      <!-- core J2 -->
+      <rect class="conn" x="468" y="318" width="20" height="70" rx="3"/><text class="small" x="462" y="408" text-anchor="end">J2 排线座</text>
+
+      <!-- FFC -->
+      <path class="w ffc" d="M488 353 H 612"/>
+      <text class="lbl" x="550" y="336" text-anchor="middle" style="fill:var(--ffc)">30P 0.5 mm FFC</text>
+      <text class="small" x="550" y="380" text-anchor="middle">A 型（同向），约 50 mm</text>
+      <text class="small" x="550" y="398" text-anchor="middle">5V ×5、VTX ×2、GND ×6、信号</text>
+
+      <!-- breakout -->
+      <rect class="box brk" x="620" y="190" width="250" height="320" rx="10"/>
+      <text class="ttl" x="640" y="300" style="fill:var(--brk-ink)">接线板 v4</text>
+      <text class="small" x="640" y="320">32 × 40 mm，2 层，只有插座</text>
+      <text class="lbl" x="640" y="350">U1 SA8301S（原车同款，自己焊）：转向电机 H 桥</text>
+      <text class="lbl" x="640" y="372">C1 220 µF 聚合物钽 + C11 100 µF 储能 · 每个插座去耦</text>
+      <text class="small" x="640" y="394">锁在 M2 凸台 + 定位柱上</text>
+      <!-- J1 bottom side -->
+      <rect class="conn" x="612" y="318" width="20" height="70" rx="3"/><text class="small" x="640" y="415">J1（正面左边缘）</text>
+      <!-- front edge connectors -->
+      <rect class="conn" x="650" y="180" width="62" height="18" rx="3"/><text class="lbl mono" x="681" y="223" text-anchor="middle">J2</text>
+      <rect class="conn" x="770" y="180" width="44" height="18" rx="3"/><text class="lbl mono" x="792" y="223" text-anchor="middle">J6</text>
+      <text class="small" x="640" y="250">↑ 车头</text>
+      <!-- right edge -->
+      <rect class="conn" x="862" y="196" width="18" height="22" rx="3"/><text class="lbl mono" x="852" y="212" text-anchor="end">J7</text>
+      <rect class="conn" x="862" y="250" width="18" height="50" rx="3"/><text class="lbl mono" x="852" y="280" text-anchor="end">J4</text>
+      <rect class="conn" x="862" y="412" width="18" height="44" rx="3"/><text class="lbl mono" x="852" y="438" text-anchor="end">J5</text>
+      <!-- rear edge -->
+      <rect class="conn" x="680" y="502" width="70" height="16" rx="3"/><text class="lbl mono" x="715" y="494" text-anchor="middle">J8</text>
+      <circle cx="830" cy="510" r="9" fill="var(--pwr)" opacity=".85"/><text class="lbl mono" x="830" y="494" text-anchor="middle">D1</text>
+
+      <!-- steering servo -->
+      <rect class="box dev" x="600" y="40" width="200" height="74" rx="8"/>
+      <text class="ttl" x="616" y="66">原车转向舵机</text>
+      <text class="small" x="616" y="88">5 线：电机 2 + 电位器 3</text>
+      <text class="small" x="616" y="106">PicoBlade 1.25 mm 5P</text>
+      <path class="w mot" d="M660 114 V 180"/><path class="w sig" d="M676 114 V 180"/><path class="w pwr" d="M692 114 V 180" style="stroke-width:2"/>
+
+      <!-- devices right -->
+      <rect class="box dev" x="920" y="150" width="180" height="54" rx="8"/>
+      <text class="ttl" x="936" y="174">电源键</text>
+      <text class="small" x="936" y="194">PH2.0 2P：BTN_A / BTN</text>
+      <path class="w sig" d="M880 206 H 900 V 178 H 920"/>
+      <rect class="box dev" x="920" y="230" width="180" height="92" rx="8"/>
+      <text class="ttl" x="936" y="256">灯 · 风扇</text>
+      <text class="small" x="936" y="278">一个 PH2.0 4P 插头</text>
+      <text class="small" x="936" y="298">灯：WS2812 数据 / 5V / GND</text>
+      <text class="small" x="936" y="316">风扇：5V（黑线并到 3 脚）</text>
+      <path class="w pwr" d="M880 262 H 920"/><path class="w sig" d="M880 276 H 920"/><path class="w gnd" d="M880 290 H 920"/>
+
+      <rect class="box dev" x="920" y="394" width="180" height="80" rx="8"/>
+      <text class="ttl" x="936" y="420">图传</text>
+      <text class="small" x="936" y="442">自带 SH1.0 6P 线直接插</text>
+      <text class="small" x="936" y="462">电池电压供电 + 串口</text>
+      <path class="w pwr" d="M880 424 H 920"/><path class="w sig" d="M880 440 H 920"/>
+
+      <!-- EP2 + IR -->
+      <rect class="box dev" x="620" y="590" width="150" height="74" rx="8"/>
+      <text class="ttl" x="636" y="616">EP2 接收机</text>
+      <text class="small" x="636" y="638">直接焊在 J8 四个孔上</text>
+      <path class="w sig" d="M705 518 V 590"/><path class="w pwr" d="M690 518 V 590" style="stroke-width:2"/>
+
+      <rect class="box dev" x="800" y="590" width="160" height="74" rx="8"/>
+      <text class="ttl" x="816" y="616">计圈 IR LED</text>
+      <text class="small" x="816" y="638">脚留长，往车尾折约 8 mm</text>
+      <path class="w sig" d="M830 519 V 590"/>
+
+      <!-- battery to core (always) -->
+      <path class="w pwr" d="M190 62 H 225 V 232 H 242"/>
+      <path class="w gnd" d="M190 86 H 212 V 262 H 242"/>
+
+      <!-- stock: motor to core MA/MB -->
+      <g class="stock-part">
+        <path class="w mot" d="M150 590 V 442 H 242"/>
+        <path class="w mot" d="M170 590 V 472 H 242"/>
+        <text class="small" x="64" y="420">XH2.54 2P 转接线</text>
+        <text class="small" x="64" y="438">焊在 MA / MB</text>
+      </g>
+      <!-- esc: battery to ESC, ESC to motor, ESC signal to J6, MA/MB idle -->
+      <g class="esc-part">
+        <path class="w pwr" d="M190 52 H 300"/>
+        <path class="w gnd" d="M190 100 H 290 V 104 H 300"/>
+        <path class="w mot" d="M330 120 V 150 H 110 V 590"/>
+        <path class="w mot" d="M350 120 V 160 H 126 V 590"/>
+        <text class="small" x="134" y="182">电调 → 电机</text>
+        <path class="w sig" d="M510 60 H 786 V 180"/>
+        <text class="small" x="560" y="140" style="fill:var(--sig)">油门 PWM → J6 的 S 孔（板上串 220 Ω）</text>
+        <path class="w cut" d="M200 442 H 242"/><path class="w cut" d="M200 472 H 242"/>
+        <text class="small" x="74" y="460" style="fill:var(--muted)">MA / MB 不接</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="legend">
+    <span><i style="border-color:var(--pwr)"></i>电源（电池 / 5V / 3V3 / 图传供电）</span>
+    <span><i style="border-color:var(--gnd)"></i>地</span>
+    <span><i style="border-color:var(--sig)"></i>信号</span>
+    <span><i style="border-color:var(--mot)"></i>电机线</span>
+    <span><i style="border-color:var(--ffc);border-top-width:6px;opacity:.6"></i>排线</span>
+  </div>
+
+  <section>
+    <h2>外挂电调时的整体结构</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>电源和电机</h3>
+        <ol class="steps">
+          <li>电池插头分两路：一路焊到核心板 <span class="tag">BAT+</span> <span class="tag">BAT−</span>，一路接电调的电源线。<b>电调负极和核心板 B− 接在同一个电池插头上，线尽量短</b>，地回路小。</li>
+          <li>电调的两根电机线接驱动电机。核心板的 <span class="tag">MA</span> <span class="tag">MB</span> 空着，DRV8874 闲置。</li>
+          <li>电机大电流只走「电池 → 电调 → 电机」，不经过核心板，也不经过接线板。</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>信号</h3>
+        <ol class="steps">
+          <li>电调的 S 焊盘接接线板车头 <span class="tag">J6</span> 的 S 孔，<b>只接这一根</b>。</li>
+          <li>电调的 G 不接：电调和核心板用同一块电池，电调电源负极就是核心板的地，信号已经有参考地；再拉一根地线会和电池负极线并成回路，马达电流会分一部分走这根细线。</li>
+          <li>电调的 V（BEC 5V 输出）不接：核心板自己做 5V。</li>
+          <li>J6 的 − 孔留着备用：只有电调改用另一块电池单独供电时，才把电调的 G 焊到 − 孔。</li>
+          <li>油门是 ESP32 GPIO4 的 3.3V PWM，经排线到接线板，再经 R2 220 Ω 到 J6.1，一般电调都认。</li>
+          <li>韧体里把驱动方式设成外挂电调（走 ESC_PWM），不再用 DRV8874。</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>接线板每个插座的针脚</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>J2 原车转向舵机</h3>
+        <div class="where">车头中间 · Molex PicoBlade 1.25 mm 5P 侧插</div>
+        <div class="tblwrap"><table>
+          <tr><th>脚</th><th>线色</th><th>接到</th></tr>
+          <tr><td class="pin">1</td><td>棕</td><td>电位器一端 → GND</td></tr>
+          <tr><td class="pin">2</td><td>黄</td><td>电位器中间 → 1 kΩ → GPIO2（ADC 读角度）</td></tr>
+          <tr><td class="pin">3</td><td>白</td><td>电位器另一端 → 3V3</td></tr>
+          <tr><td class="pin">4</td><td>红</td><td>转向电机 ← U1 OUT1</td></tr>
+          <tr><td class="pin">5</td><td>黑</td><td>转向电机 ← U1 OUT2</td></tr>
+        </table></div>
+        <p class="lead" style="font-size:.85rem;margin-top:8px">U1 SA8301S（原车同款）：INA = GPIO3，INB = GPIO14，5V 供电，芯片没有限流，堵转靠韧体保护。闭环在 ESP32 里做。</p>
+      </div>
+      <div class="card">
+        <h3>J6 外挂电调</h3>
+        <div class="where">车头左角 · 2 个 2.54 mm 焊孔</div>
+        <div class="tblwrap"><table>
+          <tr><th>孔</th><th>接到</th></tr>
+          <tr><td class="pin">S</td><td>油门 PWM（GPIO4，串 220 Ω）</td></tr>
+          <tr><td class="pin">−</td><td>GND，平时不接线（电调单独用一块电池时才接 G）</td></tr>
+        </table></div>
+        <p class="lead" style="font-size:.85rem;margin-top:8px">只焊 S 一根线。用核心板自带电调时两个孔都空着。</p>
+      </div>
+      <div class="card">
+        <h3>J4 灯 · 风扇</h3>
+        <div class="where">右边中间 · PH2.0 4P 侧插</div>
+        <div class="tblwrap"><table>
+          <tr><th>脚</th><th>接到</th></tr>
+          <tr><td class="pin">1</td><td>灯数据（GPIO38，已缓冲到 5V）</td></tr>
+          <tr><td class="pin">2</td><td>5V（灯）</td></tr>
+          <tr><td class="pin">3</td><td>GND（灯；风扇黑线并在这里）</td></tr>
+          <tr><td class="pin">4</td><td>5V（风扇红线）</td></tr>
+        </table></div>
+      </div>
+      <div class="card">
+        <h3>J7 电源键</h3>
+        <div class="where">车头右角，开口朝右 · PH2.0 2P 侧插</div>
+        <div class="tblwrap"><table>
+          <tr><th>脚</th><th>接到</th></tr>
+          <tr><td class="pin">1</td><td>BTN_A（电源键电池端，核心板上串 2.2 kΩ）</td></tr>
+          <tr><td class="pin">2</td><td>BTN（GPIO39，按下为低）</td></tr>
+        </table></div>
+        <p class="lead" style="font-size:.85rem;margin-top:8px">板上唯一的 2P，别的插头插不进来。</p>
+      </div>
+      <div class="card">
+        <h3>J5 图传</h3>
+        <div class="where">右边车尾 · SH1.0 6P 侧插，图传自带的线直接插</div>
+        <div class="tblwrap"><table>
+          <tr><th>脚</th><th>接到</th></tr>
+          <tr><td class="pin">1</td><td>电池电压（核心板 Q2 开关，GPIO42 控制）</td></tr>
+          <tr><td class="pin">2</td><td>GND</td></tr>
+          <tr><td class="pin">3</td><td>图传 RX ← GPIO1</td></tr>
+          <tr><td class="pin">4</td><td>图传 TX → GPIO5</td></tr>
+          <tr><td class="pin">5–6</td><td>空</td></tr>
+        </table></div>
+      </div>
+      <div class="card">
+        <h3>J8 EP2 接收机</h3>
+        <div class="where">车尾 · 4 个 2.54 mm 焊孔，EP2 直接焊上</div>
+        <div class="tblwrap"><table>
+          <tr><th>孔</th><th>接到</th></tr>
+          <tr><td class="pin">−</td><td>GND</td></tr>
+          <tr><td class="pin">+</td><td>5V</td></tr>
+          <tr><td class="pin">T</td><td>EP2 的 TX → GPIO6（CRSF RX）</td></tr>
+          <tr><td class="pin">R</td><td>EP2 的 RX ← GPIO7（CRSF TX）</td></tr>
+        </table></div>
+      </div>
+      <div class="card">
+        <h3>核心板上直接焊的</h3>
+        <div class="where">核心板背面车尾那一端的焊盘</div>
+        <div class="tblwrap"><table>
+          <tr><th>焊盘</th><th>接到</th></tr>
+          <tr><td class="pin">B+</td><td>电池正极</td></tr>
+          <tr><td class="pin">B−</td><td>电池负极</td></tr>
+          <tr><td class="pin">MA</td><td>驱动电机（外挂电调时不接）</td></tr>
+          <tr><td class="pin">MB</td><td>驱动电机（外挂电调时不接）</td></tr>
+        </table></div>
+        <p class="lead" style="font-size:.85rem;margin-top:8px">接线板正面还有备用焊盘 GND、3V3、GND；IR LED（D1）焊在车尾，由核心板驱动。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>装车顺序</h2>
+    <ol class="steps">
+      <li>先焊核心板的电池线（和自带电调时的电机转接线），再把核心板装进外壳。</li>
+      <li>排线两端先插好、扣上翻盖：核心板 J2 那一端在外壳里绕一个 U 形弯，接线板这一端插正面左边缘的 J1。</li>
+      <li>接线板锁到 M2 凸台、套上定位柱。</li>
+      <li>插外设：转向舵机 J2、灯风扇 J4、图传 J5、电源键 J7；外挂电调时把电调的 S 焊到 J6 的 S 孔。</li>
+      <li>第一次通电前，用万用表量 5V 对 GND、图传供电对 GND 都不短路。</li>
+    </ol>
+  </section>
+</div>
+
+<script>
+(function () {
+  var b1 = document.getElementById("btn-stock"), b2 = document.getElementById("btn-esc");
+  function set(mode) {
+    document.body.setAttribute("data-mode", mode);
+    b1.setAttribute("aria-pressed", mode === "stock");
+    b2.setAttribute("aria-pressed", mode === "esc");
+    try { localStorage.setItem("x2201-wiring-mode", mode); } catch (e) {}
+  }
+  b1.addEventListener("click", function () { set("stock"); });
+  b2.addEventListener("click", function () { set("esc"); });
+  var m = "stock";
+  if (location.hash === "#esc") m = "esc";
+  else { try { m = localStorage.getItem("x2201-wiring-mode") || "stock"; } catch (e) {} }
+  set(m);
+})();
+</script>

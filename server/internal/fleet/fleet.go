@@ -103,6 +103,7 @@ func (c *Cmd) done() bool { return c.State == "ok" || c.State == "failed" }
 
 type live struct {
 	online  bool
+	offAt   time.Time // when it went offline (zero while online)
 	state   json.RawMessage
 	stateAt time.Time
 	cmd     *Cmd
@@ -115,13 +116,15 @@ type Fleet struct {
 	st  *store.Store
 	pub Publisher
 
-	mu   sync.Mutex
-	live map[string]*live
-	seq  int
-	subs map[chan struct{}]struct{}
-	jobs map[int]*StationJob // writing a station's transmitter
-	pend map[string]*pending // devices asking to join (enroll.go)
-	race RaceFunc            // laps for a P4's info (info.go)
+	mu       sync.Mutex
+	live     map[string]*live
+	seq      int
+	subs     map[chan struct{}]struct{}
+	jobs     map[int]*StationJob  // writing a station's transmitter
+	pend     map[string]*pending  // devices asking to join (enroll.go)
+	race     RaceFunc             // laps for a P4's info (info.go)
+	irMu     sync.Mutex           // assigning lap transponder codes (ir.go)
+	irPushed map[string]time.Time // when a car was last told its code
 }
 
 func New(st *store.Store, pub Publisher) *Fleet {
@@ -195,6 +198,7 @@ func (f *Fleet) Disconnected(id string) {
 	f.mu.Lock()
 	l := f.get(id)
 	l.online = false
+	l.offAt = time.Now()
 	if l.cmd != nil && !l.cmd.done() && !long(l.cmd.Cmd) {
 		// pairing and writing a transmitter take the device off the venue WiFi on purpose; anything else is lost
 		l.cmd.State, l.cmd.Msg = "failed", "device went offline"
@@ -233,6 +237,13 @@ func (f *Fleet) Message(id, kind string, payload []byte) {
 		l.state, l.stateAt = append(json.RawMessage(nil), payload...), now
 		f.changed()
 		f.mu.Unlock()
+		var cs struct {
+			Car  *int     `json:"car"`
+			Vbat *float64 `json:"vbat"`
+		}
+		if json.Unmarshal(payload, &cs) == nil && cs.Car != nil && cs.Vbat != nil { // a car's state (a P4's has no vbat)
+			f.checkIR(id, *cs.Car)
+		}
 	case "req": // a P4 asks for something from its screen
 		f.request(id, payload)
 	case "event":
@@ -361,6 +372,11 @@ func (f *Fleet) Provision(id, kind, name string) (string, error) {
 	if err := f.st.PutDevice(&store.Device{ID: id, Kind: kind, Name: name, MQTTPass: pass}); err != nil {
 		return "", err
 	}
+	if kind == "car" {
+		if _, err := f.assignIR(id); err != nil {
+			return "", err
+		}
+	}
 	if kind == "wheel" {
 		// a P4 is a driver station: link it to the first station without a P4, or make one
 		if err := f.ensureStation(id, name); err != nil {
@@ -407,6 +423,7 @@ func (f *Fleet) Touch() {
 type DeviceView struct {
 	*store.Device
 	Online      bool            `json:"online"`
+	OfflineMs   int64           `json:"offline_ms,omitempty"` // how long it has been offline (this server run)
 	State       json.RawMessage `json:"state,omitempty"`
 	StateAgeMs  int64           `json:"state_age_ms"`
 	Hello       json.RawMessage `json:"hello,omitempty"`
@@ -471,6 +488,9 @@ func (f *Fleet) Snapshot() (*Snapshot, error) {
 		}
 		if l := f.live[d.ID]; l != nil {
 			v.Online = l.online
+			if !l.online && !l.offAt.IsZero() {
+				v.OfflineMs = time.Since(l.offAt).Milliseconds()
+			}
 			if l.state != nil {
 				v.State = l.state
 				v.StateAgeMs = time.Since(l.stateAt).Milliseconds()

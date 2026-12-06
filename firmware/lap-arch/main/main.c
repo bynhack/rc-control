@@ -1,4 +1,4 @@
-// Finish-line lap-timing arch: an ESP32-C3 (or S3) SuperMini reading the
+// Finish-line lap-timing arch: a Waveshare ESP32-S3-Zero reading the
 // cars' IR transponders (firmware/transponder) through TSOP38238 receivers
 // that look down from the arch, and printing lap events on its USB serial.
 //
@@ -37,6 +37,7 @@
 
 #include "ir_decode.h"
 #include "laps.h"
+#include "led.h"
 
 #define MAX_INPUTS 8
 
@@ -51,6 +52,7 @@ static ir_decoder_t dec[MAX_INPUTS];
 static lap_tracker_t laps;
 static QueueHandle_t edges;
 static volatile uint32_t queue_full;
+static volatile uint32_t edge_count[MAX_INPUTS];  // for "stats": is the input moving at all?
 static volatile int raw;
 static volatile int reset_req;
 static volatile int sim_car;
@@ -59,6 +61,7 @@ static void IRAM_ATTR edge_isr(void *arg)
 {
 	int in = (int)(intptr_t)arg;
 	edge_t e = {.t = esp_timer_get_time(), .in = (uint8_t)in, .level = (uint8_t)gpio_get_level(inputs[in])};
+	edge_count[in]++;
 	BaseType_t woken = pdFALSE;
 	if (xQueueSendFromISR(edges, &e, &woken) != pdTRUE)
 		queue_full++;
@@ -110,6 +113,7 @@ static void print_event(const lap_event_t *ev)
 
 static void on_frame(int in, const ir_frame_t *f)
 {
+	led_frame();
 	lap_frame(&laps, f->car, f->t_us);
 	if (raw)
 		printf("{\"ev\":\"frame\",\"car\":%d,\"in\":%d,\"t_ms\":%.1f}\n", f->car, in, f->t_us / 1000.0);
@@ -126,9 +130,11 @@ static void decode_task(void *arg)
 		// decoders are told nothing happened until `now`.
 		xQueuePeek(edges, &e, pdMS_TO_TICKS(2));
 		int64_t now = esp_timer_get_time();
-		while (xQueueReceive(edges, &e, 0) == pdTRUE)
+		while (xQueueReceive(edges, &e, 0) == pdTRUE) {
+			led_edge();
 			if (ir_decoder_edge(&dec[e.in], e.t, e.level, &f))
 				on_frame(e.in, &f);
+		}
 		for (int i = 0; i < n_inputs; i++)
 			if (ir_decoder_poll(&dec[i], now, &f))
 				on_frame(i, &f);
@@ -197,9 +203,10 @@ static void sim_task(void *arg)
 static void print_stats(void)
 {
 	for (int i = 0; i < n_inputs; i++)
-		printf("{\"ev\":\"stats\",\"in\":%d,\"gpio\":%d,\"frames\":%lu,\"bad_check\":%lu,\"bad_timing\":%lu,"
-		       "\"not_quiet\":%lu}\n",
-		       i, inputs[i], (unsigned long)dec[i].frames, (unsigned long)dec[i].bad_check,
+		printf("{\"ev\":\"stats\",\"in\":%d,\"gpio\":%d,\"level\":%d,\"edges\":%lu,\"frames\":%lu,\"bad_check\":%lu,"
+		       "\"bad_timing\":%lu,\"not_quiet\":%lu}\n",
+		       i, inputs[i], gpio_get_level(inputs[i]), (unsigned long)edge_count[i], (unsigned long)dec[i].frames,
+		       (unsigned long)dec[i].bad_check,
 		       (unsigned long)dec[i].bad_timing, (unsigned long)dec[i].not_quiet);
 	printf("{\"ev\":\"stats\",\"queue_full\":%lu}\n", (unsigned long)queue_full);
 }
@@ -239,6 +246,7 @@ void app_main(void)
 	setvbuf(stdin, NULL, _IONBF, 0);
 
 	parse_inputs();
+	led_init(CONFIG_LAP_LED_GPIO);
 	lap_init(&laps, CONFIG_LAP_PASS_GAP_MS * 1000LL, CONFIG_LAP_MIN_LAP_MS * 1000LL);
 	edges = xQueueCreate(512, sizeof(edge_t));
 	xTaskCreate(decode_task, "decode", 4096, NULL, 10, NULL);

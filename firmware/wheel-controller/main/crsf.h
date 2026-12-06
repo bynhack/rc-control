@@ -26,6 +26,8 @@ typedef struct {
 void crsf_start(void);
 
 crsf_status_t crsf_status(void);
+// Bench: the longest gap between two frames sent (us) and how many came more than 2 ms late, since the last reset.
+void crsf_timing(int *gap_max_us, uint32_t *late, bool reset);
 
 // Runs one of the ELRS module's menu commands by name, as the handset's Lua
 // screen does: "Enable WiFi" (the module's own hotspot) or "Enable Rx WiFi"

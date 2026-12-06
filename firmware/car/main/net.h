@@ -12,6 +12,7 @@ void net_print_id(void);                              // `id`: "id <mac> car <ve
 
 // The radio is shared with elrs.c, which borrows it to join the receiver's own hotspot.
 esp_err_t net_wifi_up(void);   // driver started (venue or not)
+void net_radio(bool on);       // bench: WiFi radio off / on
 void net_lend_wifi(bool lend); // true: pause MQTT and the venue WiFi; false: go back to the venue
 bool net_wait_ip(int ms);      // after esp_wifi_connect(): got an address
 int net_last_reason(void);     // the last WiFi disconnect reason

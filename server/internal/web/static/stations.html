@@ -57,9 +57,10 @@ function stationCard(s) {
     : w.link ? `<div class="v num ${w.lq < 70 ? 'warn' : ''}">${w.lq}%<small>${w.rssi} dBm</small></div>${F.bar(w.lq / 100)}`
     : '<div class="v bad">没连上车</div>' + F.bar(0);
   const cars = s.cars.map(id => { const d = F.device(id); return d ? `<b>${F.esc(F.name(d))}</b>${d.online ? '' : ' <span class="muted">离线</span>'}` : id; }).join('、');
-  return `<div class="dcard ${s.wheel && !s.wheel_online ? 'off' : ''}" data-sid="${s.id}">
+  const rc = s.wheel && F.reconnecting(F.device(s.wheel));
+  return `<div class="dcard ${s.wheel && !s.wheel_online && !rc ? 'off' : ''}" data-sid="${s.id}">
     <div class="head"><span class="dot ${s.wheel_online ? 'on' : ''}"></span><h2>${F.esc(s.name)}</h2><span class="pill">赛道 ${s.track}</span><span class="sp"></span>
-      ${s.wheel ? (s.wheel_online ? F.pill('P4 在线', 'ok') : F.pill('P4 离线')) : F.pill('没有 P4')}</div>
+      ${s.wheel ? (s.wheel_online ? F.pill('P4 在线', 'ok') : rc ? F.pill('P4 重连中', 'work') : F.pill('P4 离线')) : F.pill('没有 P4')}</div>
     <div class="sub2 num">${s.wheel ? 'P4 ' + s.wheel : ''}${on ? ' · 开机 ' + F.dur(w.up_s) : ''}</div>
     <div class="stats"><div class="stat"><div class="k">跟车的信号</div>${link}</div>
       <div class="stat"><div class="k">场馆 WiFi</div><div class="v num">${on ? (w.wifi_rssi || '—') : '—'}<small>dBm</small></div></div>

@@ -15,6 +15,7 @@
 static const char *TAG = "car";
 
 volatile car_state_t g_car;
+volatile car_diag_t g_diag;
 
 void app_main(void)
 {

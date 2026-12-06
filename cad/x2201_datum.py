@@ -19,7 +19,8 @@ CHASSIS  (the main board's mounts)
   origin  the M2 screw boss's centre, on its top
   x  forward, y = the car's left, z up (the same directions as CAR)
 
-BOARD  (KiCad, hardware/x2201-mainboard: X, Y as KiCad shows them)
+BOARD  (KiCad, hardware/x2201-mainboard: X, Y as KiCad shows them;
+        hardware/x2201-breakout's X is this X - 20, its Y the same)
   X  across, 0 = the board's left edge in KiCad = the car's LEFT side
   Y  along, 0 = the front edge; Y runs DOWN the screen, i.e. backward
   (KiCad's Y is down, so a board drawn in (X, Y) with z up is MIRRORED:

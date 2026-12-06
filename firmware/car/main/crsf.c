@@ -54,6 +54,13 @@ static void handle(const uint8_t *f, int len)
                 }
             }
         }
+        if (g_car.ch_us) {
+            uint32_t gap = (uint32_t)(now - g_car.ch_us);
+            if (gap > g_diag.ch_gap_max_us)
+                g_diag.ch_gap_max_us = gap;
+            if (gap > 10000)
+                g_diag.ch_gaps_10ms++;
+        }
         g_car.ch_us = now;
         g_car.frames++;
         break;
@@ -73,7 +80,18 @@ static void crsf_task(void *arg)
     int n = 0;
     uint8_t rx[128];
     for (;;) {
-        int got = uart_read_bytes(CRSF_UART, rx, sizeof rx, pdMS_TO_TICKS(20));
+        // Wait for one byte, then take whatever else has arrived. Asking for the whole buffer at once made
+        // uart_read_bytes wait until 128 bytes were in (about 5 channel frames, 20 ms): the channels came in
+        // bursts, up to 20 ms late. The driver hands bytes over within ~0.3 ms of a frame's end (RX timeout).
+        int got = uart_read_bytes(CRSF_UART, rx, 1, pdMS_TO_TICKS(20));
+        if (got == 1) {
+            size_t more = 0;
+            uart_get_buffered_data_len(CRSF_UART, &more);
+            if (more > sizeof rx - 1)
+                more = sizeof rx - 1;
+            if (more)
+                got += uart_read_bytes(CRSF_UART, rx + 1, more, 0);
+        }
         for (int i = 0; i < got; i++) {
             uint8_t b = rx[i];
             if (n == 0) {

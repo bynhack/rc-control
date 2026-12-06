@@ -449,8 +449,60 @@ static void b_show(const dash_values_t *v) {
 
 static struct {
     lv_obj_t *batt, *batt_fill, *batt_nub, *batt_pct, *batt_v, *lap, *times;
+    lv_obj_t *mode_icon[MODE_COUNT], *mode_txt; // the driving mode, after the battery
     int64_t at;
 } s_ov;
+
+// The driving mode's icon (radio.h car_mode), switched in the setup's car tab: a chequered flag for RACE, a
+// curved arrow for DRIFT. Each is a 28 x 28 group at x, y.
+#define MODE_X 236
+#define MODE_Y 19
+#define C_MODE_RACE 0x00d4ff
+#define C_MODE_DRIFT 0xffb224
+
+static lv_obj_t *icon_group(lv_obj_t *scr) {
+    lv_obj_t *g = lv_obj_create(scr);
+    lv_obj_remove_style_all(g);
+    lv_obj_set_pos(g, MODE_X, MODE_Y);
+    lv_obj_set_size(g, 28, 28);
+    lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+    return g;
+}
+
+static lv_obj_t *race_icon(lv_obj_t *scr) {
+    lv_obj_t *g = icon_group(scr);
+    box(g, 3, 1, 2, 26, 1, C_MODE_RACE); // the pole
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 4; c++) {
+            box(g, 5 + c * 5, 2 + r * 5, 5, 5, 0, (r + c) % 2 ? 0x1d2633 : C_MODE_RACE);
+        }
+    }
+    return g;
+}
+
+static lv_obj_t *drift_icon(lv_obj_t *scr) {
+    lv_obj_t *g = icon_group(scr);
+    // Three quarters of a circle, clockwise from lower left round to lower right, and the arrowhead at its end
+    lv_obj_t *a = lv_arc_create(g);
+    lv_obj_set_pos(a, 1, 1);
+    lv_obj_set_size(a, 26, 26);
+    lv_obj_remove_style(a, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_arc_set_bg_angles(a, 150, 50);
+    lv_obj_set_style_arc_width(a, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, hex(C_MODE_DRIFT), LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(a, true, LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_pad_all(a, 0, 0);
+    static lv_point_precise_t head[3] = {{25, 25}, {18, 25}, {20, 19}};
+    lv_obj_t *l = lv_line_create(g);
+    lv_line_set_points(l, head, 3);
+    lv_obj_set_style_line_width(l, 3, 0);
+    lv_obj_set_style_line_color(l, hex(C_MODE_DRIFT), 0);
+    lv_obj_set_style_line_rounded(l, true, 0);
+    return g;
+}
 
 static void lap_text(char *out, size_t n, int ms) {
     if (ms <= 0) {
@@ -472,6 +524,9 @@ static void ov_build(lv_obj_t *scr) {
     s_ov.batt_fill = box(scr, 28, 26, 36, 14, 2, 0x2ee88a);
     s_ov.batt_pct = text_at(scr, &cjk_24, 0xe8edf2, 84, 42, 80, LV_TEXT_ALIGN_LEFT);
     s_ov.batt_v = text_at(scr, &cjk_16, 0x8fa3b8, 150, 40, 80, LV_TEXT_ALIGN_LEFT);
+    s_ov.mode_icon[MODE_RACE] = race_icon(scr);
+    s_ov.mode_icon[MODE_DRIFT] = drift_icon(scr);
+    s_ov.mode_txt = text_at(scr, &cjk_16, C_MODE_RACE, MODE_X + 34, 40, 80, LV_TEXT_ALIGN_LEFT);
     s_ov.lap = text_at(scr, &cjk_20, 0xe8edf2, 24, 82, 280, LV_TEXT_ALIGN_LEFT);
     s_ov.times = text_at(scr, &cjk_16, 0x8fa3b8, 24, 108, 280, LV_TEXT_ALIGN_LEFT);
 }
@@ -501,6 +556,12 @@ static void ov_show(void) {
         snprintf(buf, sizeof buf, "%.1fV", cs.vbat);
         set_text(s_ov.batt_v, buf);
     }
+    drive_mode_t m = car_mode();
+    for (int i = 0; i < MODE_COUNT; i++) {
+        visible(s_ov.mode_icon[i], m == (drive_mode_t)i);
+    }
+    set_text(s_ov.mode_txt, car_mode_name(m));
+    lv_obj_set_style_text_color(s_ov.mode_txt, hex(m == MODE_DRIFT ? C_MODE_DRIFT : C_MODE_RACE), 0);
     net_info_t in = net_info();
     bool lon = in.valid && in.has_race;
     visible(s_ov.lap, lon);

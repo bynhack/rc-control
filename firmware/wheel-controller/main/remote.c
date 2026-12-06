@@ -52,6 +52,7 @@ static const char *TAG = "remote";
 //   "name <text>"          rename the active car
 //   "kind <0..3>"          the active car's radio (radio_kind_t)
 //   "dead <steerL> <steerR> <thrF> <thrR>"  the active car's dead bands, thousandths
+//   "mode race|drift"      the active car's driving mode
 //   "scan"                 log every address answering on the I2C bus
 // While "w" samples arrive the state is logged 5 times a second for the page.
 #define CONSOLE_UART UART_NUM_0
@@ -138,6 +139,8 @@ static void console_task(void *arg) {
             c.steer_start[0] = dl, c.steer_start[1] = dr, c.thr_start[0] = tf, c.thr_start[1] = tr;
             radio_set(&c);
             ESP_LOGI(TAG, "dead bands: steering L %d R %d, throttle F %d R %d", dl, dr, tf, tr);
+        } else if (!strcmp(line, "mode race") || !strcmp(line, "mode drift")) {
+            car_mode_set(line[5] == 'd' ? MODE_DRIFT : MODE_RACE);
         } else if (sscanf(line, "kind %d", &a) == 1 && a >= 0 && a < RADIO_KINDS) {
             radio_config_t c = radio_config();
             c.kind = (radio_kind_t)a;

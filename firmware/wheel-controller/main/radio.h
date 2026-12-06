@@ -112,17 +112,34 @@ radio_cal_t radio_cal_get(void);
 #define CAR_COUNT 6
 #define CAR_NAME_LEN 16
 
+// Driving mode, per car. RACE: the handling in radio (steer_deg, expo) and the
+// smooth throttle model. DRIFT: its own steer_deg and expo (drift_*), a
+// throttle that answers at once (control.c), and the car told on CH6 so it
+// turns its gyro up (car firmware: drive.c).
+typedef enum { MODE_RACE, MODE_DRIFT, MODE_COUNT } drive_mode_t;
+#define DRIFT_STEER_DEG 360 // the default: quick hands for counter-steering
+
 typedef struct {
     char name[CAR_NAME_LEN]; // "" = the default "Car N"
     radio_config_t radio;
     uint8_t top_kmh;
     uint8_t sound;
+    uint8_t mode;             // drive_mode_t
+    uint8_t drift_expo;       // DRIFT's expo, percent
+    uint16_t drift_steer_deg; // DRIFT's steer_deg
 } car_t;
 
 int car_active(void);
 void car_select(int i);
 car_t car_get(int i);
 void car_rename(int i, const char *name);
+
+// The active car's mode. radio_config() returns the handling of this mode, and
+// radio_set() stores steer_deg and expo into it, so the 操控 tab edits the
+// mode the car is in. car_mode() takes no lock: control.c reads it every tick.
+drive_mode_t car_mode(void);
+void car_mode_set(drive_mode_t m);
+const char *car_mode_name(drive_mode_t m);
 
 // Screen language, saved next to the radio choice: 0 = Simplified Chinese
 // (the default), 1 = Traditional.

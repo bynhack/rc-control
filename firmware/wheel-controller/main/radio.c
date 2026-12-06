@@ -32,8 +32,9 @@ static const char *TAG = "radio";
 #define CFG_VERSION 1
 // 3: radio_config_t.trim (in what was padding, so 1 and 2 still load,
 // without a trim). 4: the handling fields, after the old ones (garage_v3_t
-// loads into them with the defaults).
-#define GARAGE_VERSION 4
+// loads into them with the defaults). 5: car_t's mode and DRIFT handling,
+// after the old fields (garage_v4_t loads in RACE, DRIFT at its defaults).
+#define GARAGE_VERSION 5
 
 // Surface protocols first; names are shown on the screen (display_p4.c
 // fonts must cover them). Option: CC2500 fine tune (S-FHSS -50 is the
@@ -71,7 +72,22 @@ typedef struct {
     car_v3_t cars[CAR_COUNT];
 } garage_v3_t;
 
+// Version 4: car_t without the mode fields.
+typedef struct {
+    char name[CAR_NAME_LEN];
+    radio_config_t radio;
+    uint8_t top_kmh;
+    uint8_t sound;
+} car_v4_t;
+
+typedef struct {
+    uint8_t version;
+    uint8_t active;
+    car_v4_t cars[CAR_COUNT];
+} garage_v4_t;
+
 _Static_assert(sizeof(car_v3_t) == 36 && sizeof(garage_v3_t) == 220, "old garage layout");
+_Static_assert(sizeof(garage_v4_t) != sizeof(garage_t), "v4 and v5 told apart by size");
 _Static_assert(offsetof(radio_config_t, steer_deg) == 16, "new fields after the old ones");
 // Later fields went into what was reserved (zero in older blobs, so off).
 _Static_assert(sizeof(radio_config_t) == 36, "radio_config_t as saved in garage version 4");
@@ -86,7 +102,23 @@ static const car_t DEFAULT_CAR = {
               .steer_deg = WHEEL_DEG,
               .steer_max = {1000, 1000}},
     .top_kmh = DEFAULT_KMH,
+    .mode = MODE_RACE,
+    .drift_steer_deg = DRIFT_STEER_DEG,
 };
+
+static volatile uint8_t s_mode; // the active car's, for car_mode()
+
+static void fix_mode(car_t *c) {
+    if (c->mode >= MODE_COUNT) {
+        c->mode = MODE_RACE;
+    }
+    if (c->drift_steer_deg < STEER_DEG_MIN || c->drift_steer_deg > WHEEL_DEG) {
+        c->drift_steer_deg = DRIFT_STEER_DEG;
+    }
+    if (c->drift_expo > EXPO_MAX) {
+        c->drift_expo = 0;
+    }
+}
 
 // Handling values out of range (or zero, from an older version) become the
 // defaults.
@@ -155,6 +187,22 @@ static bool load_garage(nvs_handle_t h) {
             if (o.version < 3) {
                 g.cars[i].radio.trim = 0;
             }
+            g.cars[i].drift_steer_deg = DRIFT_STEER_DEG;
+        }
+    } else if (len == sizeof(garage_v4_t)) {
+        static garage_v4_t o;
+        if (nvs_get_blob(h, NVS_KEY_CARS, &o, &len) != ESP_OK || o.version != 4) {
+            return false;
+        }
+        memset(&g, 0, sizeof(g));
+        g.version = o.version;
+        g.active = o.active;
+        for (int i = 0; i < CAR_COUNT; i++) {
+            memcpy(g.cars[i].name, o.cars[i].name, CAR_NAME_LEN);
+            g.cars[i].radio = o.cars[i].radio;
+            g.cars[i].top_kmh = o.cars[i].top_kmh;
+            g.cars[i].sound = o.cars[i].sound;
+            g.cars[i].drift_steer_deg = DRIFT_STEER_DEG;
         }
     } else if (len != sizeof(g) || nvs_get_blob(h, NVS_KEY_CARS, &g, &len) != ESP_OK ||
                g.version != GARAGE_VERSION) {
@@ -168,10 +216,12 @@ static bool load_garage(nvs_handle_t h) {
             g.cars[i] = DEFAULT_CAR;
         }
         fix_handling(&g.cars[i].radio);
+        fix_mode(&g.cars[i]);
     }
     s_upgraded = g.version != GARAGE_VERSION;
     g.version = GARAGE_VERSION;
     s_garage = g;
+    s_mode = g.cars[g.active].mode;
     return true;
 }
 
@@ -230,14 +280,31 @@ void radio_init(void) {
 
 radio_config_t radio_config(void) {
     portENTER_CRITICAL(&s_lock);
-    radio_config_t c = s_garage.cars[s_garage.active].radio;
+    const car_t *car = &s_garage.cars[s_garage.active];
+    radio_config_t c = car->radio;
+    if (car->mode == MODE_DRIFT) {
+        c.steer_deg = car->drift_steer_deg;
+        c.expo = car->drift_expo;
+    }
     portEXIT_CRITICAL(&s_lock);
     return c;
 }
 
 void radio_set(const radio_config_t *c) {
     portENTER_CRITICAL(&s_lock);
-    s_garage.cars[s_garage.active].radio = *c;
+    car_t *car = &s_garage.cars[s_garage.active];
+    if (car->mode == MODE_DRIFT) {
+        // steer_deg and expo are DRIFT's; RACE keeps its own
+        uint16_t deg = car->radio.steer_deg;
+        uint8_t expo = car->radio.expo;
+        car->radio = *c;
+        car->drift_steer_deg = c->steer_deg;
+        car->drift_expo = c->expo;
+        car->radio.steer_deg = deg;
+        car->radio.expo = expo;
+    } else {
+        car->radio = *c;
+    }
     portEXIT_CRITICAL(&s_lock);
     save_garage();
     ESP_LOGI(TAG, "set %s, %s rx %d option %d", radio_kind_name(c->kind), MULTI_PROTOS[c->proto].name, c->rx_num,
@@ -254,9 +321,31 @@ void car_select(int i) {
     }
     portENTER_CRITICAL(&s_lock);
     s_garage.active = (uint8_t)i;
+    s_mode = s_garage.cars[i].mode;
     portEXIT_CRITICAL(&s_lock);
     save_garage();
     ESP_LOGI(TAG, "car %d", i + 1);
+}
+
+drive_mode_t car_mode(void) {
+    return (drive_mode_t)s_mode;
+}
+
+void car_mode_set(drive_mode_t m) {
+    if (m >= MODE_COUNT) {
+        return;
+    }
+    portENTER_CRITICAL(&s_lock);
+    s_garage.cars[s_garage.active].mode = (uint8_t)m;
+    s_mode = (uint8_t)m;
+    portEXIT_CRITICAL(&s_lock);
+    save_garage();
+    radio_config_t c = radio_config();
+    ESP_LOGI(TAG, "mode %s: steering %d deg, expo %d%%", car_mode_name(m), c.steer_deg, c.expo);
+}
+
+const char *car_mode_name(drive_mode_t m) {
+    return m == MODE_DRIFT ? "DRIFT" : "RACE";
 }
 
 car_t car_get(int i) {

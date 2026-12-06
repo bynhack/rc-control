@@ -28,16 +28,20 @@ static void status(void)
     printf("out      steer %+.2f, throttle %+.2f\n", g_car.steer_out, g_car.throttle_out);
     printf("gyro     %s, yaw %+.1f deg/s, zero %+.2f%s\n", g_car.imu_ok ? "ok" : "none", g_car.yaw_dps,
            g_car.gyro_bias, g_car.gyro_zeroed ? "" : " (not yet: let the car sit still)");
-    printf("settings car %u, limit %u%%, gyro %u%%%s, motor%s, steer%s, IR %s, VTX %s, cut-off %u mV\n",
-           g_set.car_no, g_set.speed_limit, g_set.gyro_gain, g_set.gyro_rev ? " rev" : "",
-           g_set.motor_rev ? " rev" : "", g_set.steer_rev ? " rev" : "", g_set.ir_on ? "on" : "off",
-           g_set.vtx_on ? "on" : "off", g_set.cutoff_mv);
+    printf("mode     %s (wheel's CH6), gyro %u%% now\n", g_car.drift ? "DRIFT" : "RACE",
+           g_car.drift ? g_set.gyro_drift : g_set.gyro_gain);
+    printf("settings car %u, limit %u%%, gyro %u%% / drift %u%%%s, motor%s, steer%s trim %+d us, IR %s, VTX %s, cut-off %u mV, %s\n",
+           g_set.car_no, g_set.speed_limit, g_set.gyro_gain, g_set.gyro_drift, g_set.gyro_rev ? " rev" : "",
+           g_set.motor_rev ? " rev" : "", g_set.steer_rev ? " rev" : "", g_set.steer_trim, g_set.ir_on ? "on" : "off",
+           g_set.vtx_on ? "on" : "off", g_set.cutoff_mv, g_set.esc_ext ? "external ESC (IO1)" : "on-board ESC");
 }
 
 static void help(void)
 {
-    printf("status | watch [s] | car <1-15> | limit <0-100> | gyro <0-100> | gyrorev <0|1> | motorrev <0|1>\n"
-           "steerrev <0|1> | ir <0|1> | vtx <0|1> | cutoff <mV> | off | reboot | version\n"
+    printf("status | watch [s] | car <1-15> | limit <0-100> | gyro <0-100> | gyrodrift <0-100> | gyrorev <0|1> | motorrev <0|1>\n"
+           "steerrev <0|1> | trim <-200..200 us, + = right> | ir <0|1> | vtx <0|1> | cutoff <mV> | esc <0|1> | off | reboot | version\n"
+           "spin <0-100> [1-10 s]  (bench test: motor forward, no radio needed; spin 0 stops)\n"
+           "diag (link and loop timing since the last diag) | raw <ms> (gyro + accel dump)\n"
            "id | net [ssid|pass|server|user|key <value> | save | clear]\n"
            "elrs scan | elrs get [/path] | elrs crsf | elrs uid <a,b,c,d,e,f>\n");
 }
@@ -65,7 +69,42 @@ static void run(char *line)
     bool save = true;
     if (!strcmp(cmd, "status"))
         status(), save = false;
-    else if (!strcmp(cmd, "watch")) {
+    else if (!strcmp(cmd, "diag")) {
+        // since the last `diag`: channel frame rate and gaps, drive loop jitter, memory
+        int64_t now = esp_timer_get_time();
+        float s = (now - g_diag.since_us) / 1e6f;
+        uint32_t fr = g_car.frames - g_diag.frames0;
+        printf("diag     %.1f s: %.1f frames/s, longest gap %.1f ms, %lu gaps > 10 ms, %lu bad total\n", s,
+               s > 0 ? fr / s : 0, g_diag.ch_gap_max_us / 1000.0f, (unsigned long)g_diag.ch_gaps_10ms,
+               (unsigned long)g_car.bad_frames);
+        printf("loop     longest %.2f ms (nominal 5)\n", g_diag.loop_max_us / 1000.0f);
+        printf("vbat     lowest reading %.2f V\n", g_diag.vbat_min);
+        g_diag.vbat_min = 0;
+        printf("heap     %u free, %u lowest\n", (unsigned)esp_get_free_heap_size(),
+               (unsigned)esp_get_minimum_free_heap_size());
+        g_diag.since_us = now, g_diag.frames0 = g_car.frames, g_diag.ch_gap_max_us = 0, g_diag.ch_gaps_10ms = 0,
+        g_diag.loop_max_us = 0;
+        save = false;
+    } else if (!strcmp(cmd, "pwm") && v >= 1000 && v <= 50000) {
+        drive_pwm_hz(v);
+        printf("motor PWM %d Hz (not saved)\n", v);
+        save = false;
+    } else if (!strcmp(cmd, "decay") && v >= 0) {
+        drive_fast_decay(v == 0);
+        printf("%s decay (not saved)\n", v ? "slow" : "fast");
+        save = false;
+    } else if (!strcmp(cmd, "imu") && v >= 0) {
+        extern volatile bool imu_paused;
+        imu_paused = !v;
+        printf("gyro reads %s (not saved)\n", v ? "on" : "paused");
+        save = false;
+    } else if (!strcmp(cmd, "wifi") && v >= 0) {
+        net_radio(v);
+        save = false;
+    } else if (!strcmp(cmd, "raw") && v > 0 && v <= 3000) {
+        imu_capture(v);
+        save = false;
+    } else if (!strcmp(cmd, "watch")) {
         int s = v > 0 ? v : 5;
         for (int i = 0; i < s * 5; i++) {
             printf("%5.2fV %s LQ%3u st %4u th %4u -> %+.2f %+.2f yaw %+6.1f\n", g_car.vbat,
@@ -74,18 +113,38 @@ static void run(char *line)
             vTaskDelay(pdMS_TO_TICKS(200));
         }
         save = false;
+    } else if (!strcmp(cmd, "spin") && v >= 0 && v <= 100) {
+        char *a2 = strtok(NULL, " \t");
+        int s = a2 ? atoi(a2) : 3;
+        s = s < 1 ? 1 : s > 10 ? 10 : s;
+        if (v && !g_car.battery)
+            printf("no battery: the motor has no power\n");
+        drive_bench(v, s * 1000);
+        printf(v ? "spin %d %% for %d s\n" : "spin stopped\n", v, s);
+        save = false;
     } else if (!strcmp(cmd, "car") && v >= 1 && v <= 15)
         g_set.car_no = v;
     else if (!strcmp(cmd, "limit") && v >= 0 && v <= 100)
         g_set.speed_limit = v;
     else if (!strcmp(cmd, "gyro") && v >= 0 && v <= 100)
         g_set.gyro_gain = v;
+    else if (!strcmp(cmd, "gyrodrift") && v >= 0 && v <= 100)
+        g_set.gyro_drift = v;
     else if (!strcmp(cmd, "gyrorev") && v >= 0)
         g_set.gyro_rev = v;
-    else if (!strcmp(cmd, "motorrev") && v >= 0)
+    else if (!strcmp(cmd, "esc") && v >= 0) {
+        // the output pin is set up at boot: save, then restart
+        g_set.esc_ext = v;
+        settings_save();
+        printf("%s: rebooting\n", v ? "external ESC on IO1 (J3 pin 3)" : "on-board DRV8874");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_restart();
+    } else if (!strcmp(cmd, "motorrev") && v >= 0)
         g_set.motor_rev = v;
     else if (!strcmp(cmd, "steerrev") && v >= 0)
         g_set.steer_rev = v;
+    else if (!strcmp(cmd, "trim") && arg && atoi(arg) >= -STEER_TRIM_MAX && atoi(arg) <= STEER_TRIM_MAX)
+        g_set.steer_trim = atoi(arg);
     else if (!strcmp(cmd, "ir") && v >= 0)
         g_set.ir_on = v;
     else if (!strcmp(cmd, "vtx") && v >= 0) {

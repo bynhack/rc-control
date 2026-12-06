@@ -1,0 +1,351 @@
+Core board: every net and the pins on it, read from core.kicad_pcb.
+IC pins carry the name KiCad's symbol gives that pin number; FETs G / S / D; diodes: pin 1 is the cathode.
+
+(not connected)
+    J1.A8 (SBU1)
+    J1.B8 (SBU2)
+    J2.15
+    U1.17 (IO13)
+    U1.19 (IO15)
+    U1.25 (IO21)
+    U1.26 (IO26)
+    U1.27 (IO47)
+    U1.28 (IO33)
+    U1.29 (IO34)
+    U1.30 (IO48)
+    U1.33 (IO37)
+    U1.36 (IO40)
+    U1.37 (IO41)
+    U1.40 (RXD0)
+    U1.41 (IO45)
+    U1.44 (IO46)
+    U2.10 (NC)
+    U2.11 (NC)
+    U2.9 (INT2)
+    U3.4 (NC)
+3V3
+    C12.1 [100nF]
+    C13.1 [100nF]
+    C21.1 [10uF]
+    C22.1 [100nF]
+    C26.1 [1uF]
+    J2.29
+    R9.1 [4.7k]
+    R10.1 [4.7k]
+    R30.1 [10k]
+    R37.1 [10k]
+    U1.3 (3V3)
+    U2.12 (CS)
+    U2.5 (VDDIO)
+    U2.8 (VDD)
+    U3.5 (VOUT)
+    U5.16 (PMODE)
+    U5.3 (nSLEEP)
+    U5.5 (VREF)
+5V
+    C3.1 [22uF]
+    C4.1 [22uF]
+    C24.1 [100nF]
+    D1.2 [B5819WS]
+    J2.10
+    J2.11
+    J2.7
+    J2.8
+    J2.9
+    L1.2 [4.7uH]
+    R3.1 [22k]
+    R6.2 [33]
+    U6.5 (VCC)
+AUX
+    J2.26
+    U1.7 (IO3)
+BAT_N
+    Q1.5 (D) [DMN3008SFG-7]
+    W2.1
+BOOT
+    TP1.1
+    U1.4 (IO0)
+BTN
+    D4.2 [1N4148WS]
+    J2.14
+    Q6.1 (G) [AO3400]
+    R28.1 [10k]
+BTN_A
+    J2.13
+    R33.2 [2.2k]
+BTN_SENSE
+    Q6.3 (D) [AO3400]
+    U1.35 (IO39)
+CB
+    C5.1 [100nF]
+    U4.6 (CB)
+CC1
+    J1.A5 (CC1)
+    R35.1 [5.1k]
+CC2
+    J1.B5 (CC2)
+    R36.1 [5.1k]
+CPH
+    C19.1 [22nF]
+    U5.13 (CPH)
+CPL
+    C19.2 [22nF]
+    U5.14 (CPL)
+CRSF_RX
+    J2.22
+    U1.10 (IO6)
+CRSF_TX
+    J2.21
+    U1.11 (IO7)
+EN
+    C23.1 [1uF]
+    R30.2 [10k]
+    U1.45 (EN)
+EN_HOLD
+    D5.1 [B5819WS]
+    R34.1 [22k]
+EN_SW
+    C20.1 [100nF]
+    D4.1 [1N4148WS]
+    D8.2 [1N4148WS]
+    R16.1 [100k]
+    R34.2 [22k]
+    U4.5 (EN)
+ESC_PWM
+    J2.25
+    U1.8 (IO4)
+ESC_TLM
+    R38.2 [4.7k]
+    U1.9 (IO5)
+ESC_TLM_IN
+    J2.24
+    R38.1 [4.7k]
+FB
+    R3.2 [22k]
+    R5.1 [3k]
+    U4.4 (FB)
+GND
+    C1.2 [10uF]
+    C3.2 [22uF]
+    C4.2 [22uF]
+    C11.2 [100nF]
+    C12.2 [100nF]
+    C13.2 [100nF]
+    C15.2 [22uF 25V]
+    C16.2 [100nF]
+    C20.2 [100nF]
+    C21.2 [10uF]
+    C22.2 [100nF]
+    C23.2 [1uF]
+    C24.2 [100nF]
+    C25.2 [1uF]
+    C26.2 [1uF]
+    C27.2 [100nF]
+    D7.1 [red]
+    J1.A1 (GND)
+    J1.A12 (GND)
+    J1.B1 (GND)
+    J1.B12 (GND)
+    J1.SH (SHIELD)
+    J2.1
+    J2.12
+    J2.19
+    J2.23
+    J2.30
+    J2.4
+    J2.MP
+    Q1.1 (S) [DMN3008SFG-7]
+    Q1.2 (S) [DMN3008SFG-7]
+    Q1.3 (S) [DMN3008SFG-7]
+    Q3.2 (S) [AO3400]
+    Q4.2 (S) [AO3400]
+    Q6.2 (S) [AO3400]
+    R5.2 [3k]
+    R7.2 [100k]
+    R8.2 [100k]
+    R15.2 [22k]
+    R16.2 [100k]
+    R26.1 [2.2k]
+    R28.2 [10k]
+    R35.2 [5.1k]
+    R36.2 [5.1k]
+    R40.2 [100k]
+    U1.1 (GND)
+    U1.2 (GND)
+    U1.42 (GND)
+    U1.43 (GND)
+    U1.46 (GND)
+    U1.47 (GND)
+    U1.48 (GND)
+    U1.49 (GND)
+    U1.50 (GND)
+    U1.51 (GND)
+    U1.52 (GND)
+    U1.53 (GND)
+    U1.54 (GND)
+    U1.55 (GND)
+    U1.56 (GND)
+    U1.57 (GND)
+    U1.58 (GND)
+    U1.59 (GND)
+    U1.60 (GND)
+    U1.61 (GND)
+    U1.62 (GND)
+    U1.63 (GND)
+    U1.64 (GND)
+    U1.65 (GND)
+    U2.1 (SDO/SA0)
+    U2.2 (SDX)
+    U2.3 (SCX)
+    U2.6 (GND)
+    U2.7 (GND)
+    U3.2 (GND)
+    U4.1 (GND)
+    U5.15 (GND)
+    U5.17 (PAD)
+    U5.7 (IMODE)
+    U5.9 (PGND)
+    U6.1
+    U6.3 (GND)
+HOLD
+    D5.2 [B5819WS]
+    U1.39 (TXD0)
+IMU_INT
+    U1.20 (IO16)
+    U2.4 (INT1)
+IO_B
+    J2.16
+    U1.18 (IO14)
+IPROPI
+    R26.2 [2.2k]
+    U1.13 (IO9)
+    U5.6 (IPROPI)
+IR
+    Q4.1 (G) [AO3400]
+    R8.1 [100k]
+    U1.31 (IO35)
+IR_A
+    J2.6
+    R6.1 [33]
+IR_K
+    J2.5
+    Q4.3 (D) [AO3400]
+LED
+    J2.20
+    R32.2 [100]
+LED_D
+    R40.1 [100k]
+    U1.34 (IO38)
+    U6.2
+LED_Y
+    R32.1 [100]
+    U6.4
+MOT_A
+    U5.8 (OUT1)
+    W3.1
+MOT_B
+    U5.10 (OUT2)
+    W4.1
+M_FWD
+    U1.16 (IO12)
+    U5.1 (EN/IN1)
+M_REV
+    U1.15 (IO11)
+    U5.2 (PH/IN2)
+NFAULT
+    R37.2 [10k]
+    U1.14 (IO10)
+    U5.4 (nFAULT)
+Q1G
+    Q1.4 (G) [DMN3008SFG-7]
+    R1.2 [10k]
+Q2G
+    Q2.1 (G) [AO3401]
+    Q3.3 (D) [AO3400]
+    R2.1 [100k]
+Q3G
+    Q3.1 (G) [AO3400]
+    R4.2 [1k]
+    R7.1 [100k]
+SCL
+    J2.17
+    R9.2 [4.7k]
+    U1.22 (IO18)
+    U2.13 (SCL)
+SDA
+    J2.18
+    R10.2 [4.7k]
+    U1.21 (IO17)
+    U2.14 (SDA)
+SERVO
+    J2.27
+    U1.6 (IO2)
+STAT
+    R31.1 [1k]
+    U1.32 (IO36)
+STAT_A
+    D7.2 [red]
+    R31.2 [1k]
+SW
+    C5.2 [100nF]
+    L1.1 [4.7uH]
+    U4.2 (SW)
+USB_DM
+    J1.A7 (D-)
+    J1.B7 (D-)
+    U1.23 (USB_D-)
+USB_DP
+    J1.A6 (D+)
+    J1.B6 (D+)
+    U1.24 (USB_D+)
+VBAT
+    C1.1 [10uF]
+    C15.1 [22uF 25V]
+    C16.1 [100nF]
+    C18.1 [100nF]
+    C27.1 [100nF]
+    D8.1 [1N4148WS]
+    F1.1
+    R1.1 [10k]
+    R14.1 [100k]
+    U4.3 (VIN)
+    U5.11 (VM)
+    W1.1
+VBAT_ADC
+    C11.1 [100nF]
+    R14.2 [100k]
+    R15.1 [22k]
+    U1.12 (IO8)
+VBUS
+    D2.2 [B5819WS]
+    J1.A4 (VBUS)
+    J1.A9 (VBUS)
+    J1.B4 (VBUS)
+    J1.B9 (VBUS)
+VCP
+    C18.2 [100nF]
+    U5.12 (VCP)
+VLDO
+    C25.1 [1uF]
+    D1.1 [B5819WS]
+    D2.1 [B5819WS]
+    U3.1 (VIN)
+    U3.3 (EN)
+VTX
+    J2.2
+    J2.3
+    Q2.3 (D) [AO3401]
+VTX_EN
+    R4.1 [1k]
+    U1.38 (IO42)
+VTX_F
+    F1.2
+    Q2.2 (S) [AO3401]
+    R2.2 [100k]
+    R33.1 [2.2k]
+WHEEL
+    R39.1 [4.7k]
+    U1.5 (IO1)
+WHEEL_IN
+    J2.28
+    R39.2 [4.7k]

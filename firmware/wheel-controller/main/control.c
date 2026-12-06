@@ -20,6 +20,10 @@
 #define ACCEL_RATE 3.0f
 #define COAST_RATE 0.4f
 #define BRAKE_RATE 2.5f
+// DRIFT (radio.h car_mode): the gas pedal goes to the car as it is (times the
+// gear's cap), so a stab of throttle kicks the rear out and lifting off lets
+// it grip again. The model still runs, at the rates above, as the estimate of
+// how fast the car rolls: the brake, R and the dashboard go by it.
 // Below this modelled speed the car counts as stopped (shift into R).
 #define STOPPED 0.03f
 // Typical ESCs (forward / brake / reverse): the first reverse command
@@ -36,6 +40,7 @@ static float s_steering, s_gas, s_brake;
 static bool s_engine;
 static gear_t s_gear = GEAR_N;
 static float s_speed;
+static float s_target; // what the pedal asks for, the model's target; DRIFT sends it
 static control_output_t s_out;
 static rev_state_t s_rev = REV_IDLE;
 static int64_t s_rev_at;
@@ -115,6 +120,7 @@ static void model_locked(float dt) {
     if (!braking_locked() && s_gas > PEDAL_DEAD) {
         target = s_gas * max * (s_gear == GEAR_R ? -1.0f : 1.0f);
     }
+    s_target = target;
     if (cal && !braking_locked() && target * s_speed >= 0.0f) {
         s_speed = target;
         return;
@@ -129,7 +135,7 @@ static void model_locked(float dt) {
 }
 
 // What goes to the ESC for the modelled state.
-static void output_locked(int64_t now_us) {
+static void output_locked(int64_t now_us, bool drift) {
     float thr;
     if (braking_locked() && s_speed > STOPPED) {
         thr = -s_brake; // the ESC's brake
@@ -138,7 +144,7 @@ static void output_locked(int64_t now_us) {
         // standstill, which the ESC would take as reverse.
         thr = 0.0f;
     } else {
-        thr = s_speed;
+        thr = drift ? s_target : s_speed;
     }
 
     if (thr < 0.0f && !braking_locked()) {
@@ -255,6 +261,7 @@ const char *control_shift(int dir, int64_t now_us) {
 }
 
 void control_tick(int64_t now_us) {
+    bool drift = car_mode() == MODE_DRIFT;
     portENTER_CRITICAL(&s_lock);
     float dt = s_last_tick_us < 0 ? 0.0f : (float)(now_us - s_last_tick_us) * 1e-6f;
     s_last_tick_us = now_us;
@@ -266,7 +273,7 @@ void control_tick(int64_t now_us) {
     }
     if (s_engine) {
         model_locked(dt);
-        output_locked(now_us);
+        output_locked(now_us, drift);
     } else {
         s_out = (control_output_t){0};
     }

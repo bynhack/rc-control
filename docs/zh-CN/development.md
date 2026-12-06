@@ -69,6 +69,7 @@ T300RS 照 Linux 的 hid-thrustmaster 和 hid-tmff2 做。刚插上时它是 `04
 | `id` | 设备 id（MAC）和版本，服务器的布建页用 |
 | `net`、`net ssid <名称>`、`net pass <密码>`、`net server <IP[:端口]>`、`net user <id>`、`net key <密码>`、`net save`、`net clear` | 场馆 WiFi 和服务器登录（见 server/README.md 的布建）。值是整行剩下的部分 |
 | `elrs <菜单名称>` | 台架用：对 ELRS 模块执行一个菜单指令，例如 `elrs Enable Rx WiFi` |
+| `net info`、`net timing` | 台架用：服务器最近给这个驾驶台的资料（驾驶台、配对的车、圈速）和车的电量；CRSF 发送的最长间隔和晚到 2 ms 以上的次数（每次查询后归零） |
 
 ## 调试页面
 
