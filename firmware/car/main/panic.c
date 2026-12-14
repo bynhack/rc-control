@@ -17,10 +17,19 @@ void IRAM_ATTR __wrap_esp_panic_handler(void *info)
     // Take the motor pins (and the IR LED, which must not stay lit) off the LEDC / RMT and drive them low:
     // IN1 IN2 = 00 is coast.
     // An external ESC on PIN_ESC gets no more pulses: its own signal-loss failsafe stops the motor.
-    const int pins[] = {PIN_IN1, PIN_IN2, PIN_IR, PIN_ESC};
-    for (int i = 0; i < 4; i++) {
-        REG_WRITE(GPIO_OUT_W1TC_REG, 1u << pins[i]);
-        esp_rom_gpio_connect_out_signal(pins[i], SIG_GPIO_OUT_IDX, false, false);
+    const int pins[] = {
+        PIN_IN1, PIN_IN2, PIN_IR, PIN_ESC,
+#ifdef CAR_STOCK_STEER
+        PIN_STEER_INA, PIN_STEER_INB,
+#endif
+    };
+    for (int i = 0; i < (int)(sizeof(pins) / sizeof(pins[0])); i++) {
+        int p = pins[i];
+        if (p < 32)
+            REG_WRITE(GPIO_OUT_W1TC_REG, 1u << p);
+        else
+            REG_WRITE(GPIO_OUT1_W1TC_REG, 1u << (p - 32));
+        esp_rom_gpio_connect_out_signal(p, SIG_GPIO_OUT_IDX, false, false);
     }
     __real_esp_panic_handler(info);
 }

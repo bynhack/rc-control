@@ -4,7 +4,32 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// ---- pins (ESP32-S3 SuperMini on hardware/x2201-mainboard) ----
+#include "sdkconfig.h"
+
+#ifdef CONFIG_CAR_BOARD_CORE_V2
+// ---- pins (ESP32-S3-MINI-1-N8 on hardware/core, V2 core board) ----
+#define PIN_HOLD 43      // TX: high holds the buck's EN through D5, low lets the board turn off
+#define PIN_BTN 39       // power button through Q6, low while pressed (internal pull-up)
+#define PIN_CRSF_RX 6    // from the EP2's TX
+#define PIN_CRSF_TX 7    // to the EP2's RX
+#define PIN_SDA 17       // gyro, LSM6DSV16X at 0x6A
+#define PIN_SCL 18
+#define PIN_VBAT 8       // battery x 22 / 122, ADC1 channel 7
+#define PIN_VBAT_ADC_CH ADC_CHANNEL_7
+#define PIN_SERVO 2
+#define CAR_STOCK_STEER 1
+#define PIN_STEER_POT_ADC_CH ADC_CHANNEL_1  // GPIO2 = ADC1_CH1, stock servo pot wiper via R5 (1k)
+#define PIN_STEER_INA 14                    // IO_B -> U1 (SA8301S) INA -> OUTA (STEER_B)
+#define PIN_STEER_INB 3                     // AUX  -> U1 (SA8301S) INB -> OUTB (STEER_A)
+#define PIN_IN1 12       // DRV8874 IN1 (forward), PWM mode: 10 forward, 01 reverse, 11 brake, 00 coast
+#define PIN_VTX_EN 42    // high powers the VTX (Q3 -> Q2)
+#define PIN_IR 35        // the IR LED through Q4: high = lit
+#define PIN_IN2 11       // DRV8874 IN2 (reverse)
+#define PIN_IMU_INT 16
+#define PIN_STAT_LED 36  // on-board red LED D7 through R31 (1k), active high
+#define PIN_ESC 4        // external ESC throttle (setting esc_ext)
+#else
+// ---- pins (ESP32-S3 SuperMini on hardware/x2201-mainboard, V1 main board) ----
 #define PIN_HOLD 43      // TX: high holds the buck's EN through D5, low lets the board turn off
 #define PIN_BTN 44       // RX: the power button through Q6, low while pressed (internal pull-up)
 #define PIN_CRSF_RX 13   // from the EP2's TX
@@ -12,6 +37,7 @@
 #define PIN_SDA 11       // gyro, LSM6DSV16X at 0x6A
 #define PIN_SCL 10
 #define PIN_VBAT 9       // battery x 22 / 122, ADC1 channel 8
+#define PIN_VBAT_ADC_CH ADC_CHANNEL_8
 #define PIN_SERVO 8
 #define PIN_IN1 7        // DRV8874 IN1 (forward), PWM mode: 10 forward, 01 reverse, 11 brake, 00 coast
 #define PIN_VTX_EN 6     // high powers the VTX (Q3 -> Q2)
@@ -20,6 +46,7 @@
 #define PIN_IMU_INT 3
 #define PIN_RGB 48       // the SuperMini's own WS2812
 #define PIN_ESC 1        // external ESC throttle (setting esc_ext): J3 pin 3, the VTX UART pin the firmware doesn't use
+#endif
 
 // ---- CRSF channels, as the wheel controller sends them (firmware/wheel-controller/main/crsf.c) ----
 #define CH_STEER 0  // channel 1
@@ -49,6 +76,10 @@ typedef struct {
     float throttle_out;       // -1..1 after the ESC logic (negative = reverse, braking reads 0)
     float steer_out;          // -1..1 sent to the servo, gyro included
     bool drift;               // the wheel says DRIFT (CH_MODE): the gyro uses gyro_drift
+#ifdef CAR_STOCK_STEER
+    uint16_t steer_pot_mv;    // stock servo pot wiper voltage, mV
+    bool steer_stalled;       // stall protection tripped
+#endif
 } car_state_t;
 
 extern volatile car_state_t g_car;
@@ -81,7 +112,15 @@ void drive_task_start(void);
 void drive_bench(int pct, int ms);
 void drive_pwm_hz(int hz);         // bench experiments, not saved
 void drive_fast_decay(bool on);  // bench test: run the motor forward at pct % for ms, no link needed; 0 stops
+#ifdef CAR_STOCK_STEER
+void drive_steer_status(void);
+void drive_steer_jog(int pct, int ms);
+void drive_steer_cal(void);
+void drive_steer_set(int pct);   // -100..100 bench hold; 999 releases to radio
+#endif
 void battery_init(void);
+void battery_adc_add_ch(int ch);
+int battery_adc_read_mv(int ch, int samples);
 float battery_read_now(void);   // one raw reading, volts
 uint8_t battery_percent(float v);  // charge estimate, also sent to the handset (CRSF battery telemetry)
 void battery_task_start(void);

@@ -1,0 +1,17 @@
+menu "Car Hardware"
+
+choice CAR_BOARD
+    prompt "Board revision"
+    default CAR_BOARD_MAINBOARD_V1
+    help
+        Select the car PCB revision for GPIO pin mapping and status LED driver.
+
+config CAR_BOARD_MAINBOARD_V1
+    bool "X2201 Main Board V1 (ESP32-S3 SuperMini)"
+
+config CAR_BOARD_CORE_V2
+    bool "Core Board V2 (ESP32-S3-MINI-1-N8)"
+
+endchoice
+
+endmenu

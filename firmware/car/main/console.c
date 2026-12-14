@@ -26,6 +26,9 @@ static void status(void)
     printf("channels %u %u %u %u %u %u %u %u\n", g_car.ch[0], g_car.ch[1], g_car.ch[2], g_car.ch[3], g_car.ch[4],
            g_car.ch[5], g_car.ch[6], g_car.ch[7]);
     printf("out      steer %+.2f, throttle %+.2f\n", g_car.steer_out, g_car.throttle_out);
+#ifdef CAR_STOCK_STEER
+    drive_steer_status();
+#endif
     printf("gyro     %s, yaw %+.1f deg/s, zero %+.2f%s\n", g_car.imu_ok ? "ok" : "none", g_car.yaw_dps,
            g_car.gyro_bias, g_car.gyro_zeroed ? "" : " (not yet: let the car sit still)");
     printf("mode     %s (wheel's CH6), gyro %u%% now\n", g_car.drift ? "DRIFT" : "RACE",
@@ -41,6 +44,9 @@ static void help(void)
     printf("status | watch [s] | car <1-15> | limit <0-100> | gyro <0-100> | gyrodrift <0-100> | gyrorev <0|1> | motorrev <0|1>\n"
            "steerrev <0|1> | trim <-200..200 us, + = right> | ir <0|1> | vtx <0|1> | cutoff <mV> | esc <0|1> | off | reboot | version\n"
            "spin <0-100> [1-10 s]  (bench test: motor forward, no radio needed; spin 0 stops)\n"
+#ifdef CAR_STOCK_STEER
+           "steer [jog <-80..80> [ms] | cal | set <-100..100> | free]  (5-wire steering servo)\n"
+#endif
            "diag (link and loop timing since the last diag) | raw <ms> (gyro + accel dump)\n"
            "id | net [ssid|pass|server|user|key <value> | save | clear]\n"
            "elrs scan | elrs get [/path] | elrs crsf | elrs uid <a,b,c,d,e,f>\n");
@@ -122,6 +128,32 @@ static void run(char *line)
         drive_bench(v, s * 1000);
         printf(v ? "spin %d %% for %d s\n" : "spin stopped\n", v, s);
         save = false;
+#ifdef CAR_STOCK_STEER
+    } else if (!strcmp(cmd, "steer")) {
+        if (!arg) {
+            drive_steer_status();
+        } else if (!strcmp(arg, "cal")) {
+            drive_steer_cal();
+        } else if (!strcmp(arg, "free") || !strcmp(arg, "off")) {
+            drive_steer_set(999);
+        } else if (!strcmp(arg, "set")) {
+            char *a2 = strtok(NULL, " \t");
+            if (a2)
+                drive_steer_set(atoi(a2));
+            else
+                printf("usage: steer set <-100..100>\n");
+        } else if (!strcmp(arg, "jog")) {
+            char *a2 = strtok(NULL, " \t");
+            char *a3 = strtok(NULL, " \t");
+            if (a2)
+                drive_steer_jog(atoi(a2), a3 ? atoi(a3) : 120);
+            else
+                printf("usage: steer jog <-80..80> [ms]\n");
+        } else {
+            printf("usage: steer [jog <-80..80> [ms] | cal | set <-100..100> | free]\n");
+        }
+        save = false;
+#endif
     } else if (!strcmp(cmd, "car") && v >= 1 && v <= 15)
         g_set.car_no = v;
     else if (!strcmp(cmd, "limit") && v >= 0 && v <= 100)

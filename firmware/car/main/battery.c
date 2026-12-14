@@ -9,6 +9,7 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char *TAG = "battery";
@@ -20,19 +21,37 @@ static const char *TAG = "battery";
 
 static adc_oneshot_unit_handle_t adc;
 static adc_cali_handle_t cali;
+static SemaphoreHandle_t adc_mux;
 
-float battery_read_now(void)
+void battery_adc_add_ch(int ch)
 {
+    adc_oneshot_chan_cfg_t cfg = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, (adc_channel_t)ch, &cfg));
+}
+
+int battery_adc_read_mv(int ch, int samples)
+{
+    if (samples < 1)
+        samples = 1;
     int raw = 0, mv = 0, sum = 0;
-    for (int i = 0; i < 8; i++) {
-        adc_oneshot_read(adc, ADC_CHANNEL_8, &raw);  // IO9 = ADC1 channel 8
+    if (adc_mux)
+        xSemaphoreTake(adc_mux, portMAX_DELAY);
+    for (int i = 0; i < samples; i++) {
+        adc_oneshot_read(adc, (adc_channel_t)ch, &raw);
         if (cali)
             adc_cali_raw_to_voltage(cali, raw, &mv);
         else
             mv = raw * 3100 / 4095;
         sum += mv;
     }
-    return sum / 8 / 1000.0f * DIVIDER;
+    if (adc_mux)
+        xSemaphoreGive(adc_mux);
+    return sum / samples;
+}
+
+float battery_read_now(void)
+{
+    return battery_adc_read_mv(PIN_VBAT_ADC_CH, 8) / 1000.0f * DIVIDER;
 }
 
 uint8_t battery_percent(float v)
@@ -81,11 +100,11 @@ static void battery_task(void *arg)
 
 void battery_init(void)
 {
+    adc_mux = xSemaphoreCreateMutex();
     adc_oneshot_unit_init_cfg_t unit = {.unit_id = ADC_UNIT_1};
     ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &adc));
-    adc_oneshot_chan_cfg_t ch = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
-    ESP_ERROR_CHECK(adc_oneshot_config_channel(adc, ADC_CHANNEL_8, &ch));
-    adc_cali_curve_fitting_config_t cc = {.unit_id = ADC_UNIT_1, .chan = ADC_CHANNEL_8, .atten = ADC_ATTEN_DB_12,
+    battery_adc_add_ch(PIN_VBAT_ADC_CH);
+    adc_cali_curve_fitting_config_t cc = {.unit_id = ADC_UNIT_1, .chan = PIN_VBAT_ADC_CH, .atten = ADC_ATTEN_DB_12,
                                           .bitwidth = ADC_BITWIDTH_DEFAULT};
     if (adc_cali_create_scheme_curve_fitting(&cc, &cali) != ESP_OK) {
         cali = NULL;

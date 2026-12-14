@@ -20,6 +20,11 @@ typedef struct {
     // Servo centre offset, us, + = right (after steer_rev): this car's own straight-ahead, so it drives straight
     // with any station. A P4's per-car trim adds on top.
     int16_t steer_trim;
+    // Stock 5-wire steering servo calibration (CAR_STOCK_STEER): pot voltage in mV, 0 = uncalibrated
+    uint16_t steer_pot_min;
+    uint16_t steer_pot_max;
+    uint16_t steer_pot_mid;
+    bool steer_pot_inv;       // true if INA=1/INB=0 decreases pot mV instead of increasing it
 } settings_t;
 
 #define STEER_TRIM_MAX 200

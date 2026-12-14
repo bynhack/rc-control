@@ -20,8 +20,11 @@
 #include "settings.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "driver/ledc.h"
+#include "esp_adc/adc_oneshot.h"
 #include "hal/wdt_hal.h"
 #include "soc/rtc.h"
 #include "esp_log.h"
@@ -43,6 +46,26 @@ static const char *TAG = "drive";
 #define MOTOR_HZ 20000
 #define MOTOR_BITS LEDC_TIMER_10_BIT
 #define MOTOR_FULL (1 << 10)
+#ifdef CAR_STOCK_STEER
+#define STEER_TIMER LEDC_TIMER_2
+#define STEER_CH_A LEDC_CHANNEL_4
+#define STEER_CH_B LEDC_CHANNEL_5
+#define STEER_HZ 20000
+#define STEER_BITS LEDC_TIMER_10_BIT
+#define STEER_FULL (1 << 10)
+#define STEER_DEADBAND_STOP_MV 15
+#define STEER_DEADBAND_START_MV 25
+#define STEER_KP 0.0045f
+#define STEER_KD 0.012f
+#define STEER_MIN_DUTY 0.22f
+#define STEER_MAX_DUTY 0.90f
+#define STEER_STALL_MS 400
+#define STEER_STALL_MOVE_MV 20
+#define STEER_CAL_DUTY 0.40f
+#define STEER_CAL_MAX_MS 900
+#define STEER_CAL_STOP_MS 150
+#define STEER_CAL_STOP_MV 12
+#endif
 #define DEADBAND 0.04f
 #define REVERSE_ARM_MS 100  // neutral this long after a brake arms reverse
 #define LOOP_MS 5
@@ -66,12 +89,125 @@ static float ch_norm(uint16_t v)
     return x < -1 ? -1 : x > 1 ? 1 : x;
 }
 
+#ifdef CAR_STOCK_STEER
+// Bench / calibration commands from the console, consumed by drive_task
+static volatile int steer_jog_pct;
+static volatile int steer_jog_ms;
+static volatile bool steer_jog_req;
+static volatile bool steer_cal_req;
+static volatile bool steer_test_active;
+static volatile float steer_test_cmd;
+
+static bool steer_calibrated(void)
+{
+    return g_set.steer_pot_min > 0 && g_set.steer_pot_max > g_set.steer_pot_min + 100;
+}
+
+static void steer_pins(uint32_t da, uint32_t db)
+{
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, STEER_CH_A, da);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, STEER_CH_A);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, STEER_CH_B, db);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, STEER_CH_B);
+}
+
+// SA8301S: 00 coast/standby, 10 forward (OUTA H / OUTB L), 01 reverse, 11 brake.
+// Slow decay while driving; 00 coast when idle so U1 stays cool.
+static void steer_motor(float d)
+{
+    if (d > 1.0f)
+        d = 1.0f;
+    else if (d < -1.0f)
+        d = -1.0f;
+    if (fabsf(d) < 0.01f) {
+        steer_pins(0, 0);
+        return;
+    }
+    uint32_t on = (uint32_t)(fabsf(d) * STEER_FULL + 0.5f);
+    if (on > STEER_FULL)
+        on = STEER_FULL;
+    if (d > 0)
+        steer_pins(STEER_FULL, STEER_FULL - on);
+    else
+        steer_pins(STEER_FULL - on, STEER_FULL);
+}
+
+void drive_steer_status(void)
+{
+    int mv = battery_adc_read_mv(PIN_STEER_POT_ADC_CH, 8);
+    g_car.steer_pot_mv = (uint16_t)mv;
+    if (steer_calibrated()) {
+        int mid = g_set.steer_pot_mid ? g_set.steer_pot_mid : (g_set.steer_pot_min + g_set.steer_pot_max) / 2;
+        printf("steer    pot %d mV, cal min %u / mid %d / max %u mV, inv %d, out %+.2f%s%s\n",
+               mv, g_set.steer_pot_min, mid, g_set.steer_pot_max, g_set.steer_pot_inv ? 1 : 0,
+               g_car.steer_out, g_car.steer_stalled ? " STALLED" : "",
+               steer_test_active ? " [bench hold]" : "");
+    } else {
+        printf("steer    pot %d mV, UNCALIBRATED (motor idle; run `steer jog` or `steer cal`)\n", mv);
+    }
+}
+
+void drive_steer_jog(int pct, int ms)
+{
+    if (!g_car.battery) {
+        printf("steer    no battery: U1 has no 5V power\n");
+        return;
+    }
+    if (pct < -80)
+        pct = -80;
+    if (pct > 80)
+        pct = 80;
+    if (ms < 20)
+        ms = 20;
+    if (ms > 500)
+        ms = 500;
+    steer_test_active = false;
+    steer_jog_pct = pct;
+    steer_jog_ms = ms;
+    steer_jog_req = true;
+}
+
+void drive_steer_cal(void)
+{
+    if (!g_car.battery) {
+        printf("steer    no battery: U1 has no 5V power\n");
+        return;
+    }
+    steer_test_active = false;
+    steer_cal_req = true;
+}
+
+void drive_steer_set(int pct)
+{
+    if (pct == 999) {
+        steer_test_active = false;
+        printf("steer    released to radio\n");
+        return;
+    }
+    if (!steer_calibrated()) {
+        printf("steer    uncalibrated: run `steer cal` first\n");
+        return;
+    }
+    if (!g_car.battery) {
+        printf("steer    no battery: U1 has no 5V power\n");
+        return;
+    }
+    if (pct < -100)
+        pct = -100;
+    if (pct > 100)
+        pct = 100;
+    steer_test_cmd = pct / 100.0f;
+    steer_test_active = true;
+    printf("steer    set %d%%\n", pct);
+}
+#else
 static void servo_us(float us)
 {
     uint32_t duty = (uint32_t)(us * (1 << 14) / (1000000.0f / SERVO_HZ));
     ledc_set_duty(LEDC_LOW_SPEED_MODE, SERVO_CH, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, SERVO_CH);
 }
+#endif
 
 static void esc_us(float us)
 {
@@ -157,6 +293,27 @@ static void drive_task(void *arg)
     int bench_left_ms = 0;
     float bench_duty = 0, bench_out = 0;
     int64_t last_us = 0;
+#ifdef CAR_STOCK_STEER
+    int prev_pot_mv = battery_adc_read_mv(PIN_STEER_POT_ADC_CH, 4);
+    g_car.steer_pot_mv = (uint16_t)prev_pot_mv;
+    bool steer_moving = false;
+    int stall_ms = 0;
+    int stall_ref_mv = prev_pot_mv;
+    int stall_target_mv = prev_pot_mv;
+    // Jog state
+    int jog_left_ms = 0;
+    int jog_start_mv = 0;
+    int jog_done_wait_ms = 0;
+    int jog_last_pct = 0;
+    int jog_last_ms = 0;
+    // Calibration state: 0 idle, 1 drive +CAL_DUTY, 2 pause, 3 drive -CAL_DUTY
+    int cal_stage = 0;
+    int cal_ms = 0;
+    int cal_still_ms = 0;
+    int cal_ref_mv = 0;
+    int cal_pos_mv = 0;
+    int cal_neg_mv = 0;
+#endif
     TickType_t wake = xTaskGetTickCount();
     rtc_wdt_start();
     for (;;) {
@@ -176,13 +333,189 @@ static void drive_task(void *arg)
         float steer = ok ? ch_norm(g_car.ch[CH_STEER]) : 0.0f;
         if (g_set.steer_rev)
             steer = -steer;
-        // 988..2012 us, the CRSF range, around this car's own centre (kept on a link loss: centred is straight)
-        float us = 1500.0f + g_set.steer_trim + steer * 512.0f;
         // The wheel's mode on CH_MODE. DRIFT turns the gyro up: it catches the tail and counter-steers faster
         // than a hand can. Kept through a link loss (the steering is centred then anyway).
         if (ok)
             g_car.drift = g_car.ch[CH_MODE] > 1400;
         uint8_t gain = g_car.drift ? g_set.gyro_drift : g_set.gyro_gain;
+#ifdef CAR_STOCK_STEER
+        int pot_mv = battery_adc_read_mv(PIN_STEER_POT_ADC_CH, 4);
+        g_car.steer_pot_mv = (uint16_t)pot_mv;
+        int d_pot = pot_mv - prev_pot_mv;
+        prev_pot_mv = pot_mv;
+
+        if (steer_cal_req) {
+            steer_cal_req = false;
+            jog_left_ms = 0;
+            jog_done_wait_ms = 0;
+            cal_stage = 1;
+            cal_ms = 0;
+            cal_still_ms = 0;
+            cal_ref_mv = pot_mv;
+            g_car.steer_stalled = false;
+            printf("steer    calibrating (start pot %d mV)...\n", pot_mv);
+        } else if (steer_jog_req) {
+            steer_jog_req = false;
+            cal_stage = 0;
+            jog_start_mv = pot_mv;
+            jog_last_pct = steer_jog_pct;
+            jog_last_ms = steer_jog_ms;
+            jog_left_ms = steer_jog_ms;
+            jog_done_wait_ms = 0;
+            g_car.steer_stalled = false;
+        }
+
+        if (cal_stage > 0) {
+            if (!g_car.battery) {
+                steer_motor(0);
+                cal_stage = 0;
+                printf("steer    cal aborted: no battery\n");
+            } else if (cal_stage == 1 || cal_stage == 3) {
+                steer_motor(cal_stage == 1 ? STEER_CAL_DUTY : -STEER_CAL_DUTY);
+                cal_ms += LOOP_MS;
+                if (abs(pot_mv - cal_ref_mv) >= STEER_CAL_STOP_MV) {
+                    cal_ref_mv = pot_mv;
+                    cal_still_ms = 0;
+                } else {
+                    cal_still_ms += LOOP_MS;
+                }
+                if (cal_still_ms >= STEER_CAL_STOP_MS || cal_ms >= STEER_CAL_MAX_MS) {
+                    steer_motor(0);
+                    if (cal_stage == 1) {
+                        cal_pos_mv = pot_mv;
+                        cal_stage = 2;
+                        cal_ms = 0;
+                    } else {
+                        cal_neg_mv = pot_mv;
+                        cal_stage = 0;
+                        int span = abs(cal_pos_mv - cal_neg_mv);
+                        if (span < 200) {
+                            printf("steer    cal FAILED: span %d mV too small (+end %d, -end %d mV)\n",
+                                   span, cal_pos_mv, cal_neg_mv);
+                        } else {
+                            bool inv = cal_pos_mv < cal_neg_mv;
+                            int rmin = inv ? cal_pos_mv : cal_neg_mv;
+                            int rmax = inv ? cal_neg_mv : cal_pos_mv;
+                            int margin = span / 20;
+                            if (margin < 30)
+                                margin = 30;
+                            if (margin * 2 >= span - 100)
+                                margin = (span - 100) / 2;
+                            g_set.steer_pot_min = (uint16_t)(rmin + margin);
+                            g_set.steer_pot_max = (uint16_t)(rmax - margin);
+                            g_set.steer_pot_mid = (uint16_t)((g_set.steer_pot_min + g_set.steer_pot_max) / 2);
+                            g_set.steer_pot_inv = inv;
+                            settings_save();
+                            printf("steer    cal OK: raw %d..%d mV (span %d) -> saved %u..%u (mid %u), inv %d\n",
+                                   rmin, rmax, span, g_set.steer_pot_min, g_set.steer_pot_max,
+                                   g_set.steer_pot_mid, g_set.steer_pot_inv ? 1 : 0);
+                        }
+                    }
+                }
+            } else if (cal_stage == 2) {
+                steer_motor(0);
+                cal_ms += LOOP_MS;
+                if (cal_ms >= 120) {
+                    cal_stage = 3;
+                    cal_ms = 0;
+                    cal_still_ms = 0;
+                    cal_ref_mv = pot_mv;
+                }
+            }
+        } else if (jog_left_ms > 0) {
+            if (!g_car.battery) {
+                steer_motor(0);
+                jog_left_ms = 0;
+            } else {
+                steer_motor(jog_last_pct / 100.0f);
+                jog_left_ms -= LOOP_MS;
+                if (jog_left_ms <= 0) {
+                    steer_motor(0);
+                    jog_done_wait_ms = 40;
+                }
+            }
+        } else if (jog_done_wait_ms > 0) {
+            steer_motor(0);
+            jog_done_wait_ms -= LOOP_MS;
+            if (jog_done_wait_ms <= 0) {
+                printf("steer    jog %+d%% %dms: pot %d -> %d mV (delta %+d mV)\n",
+                       jog_last_pct, jog_last_ms, jog_start_mv, pot_mv, pot_mv - jog_start_mv);
+            }
+        } else {
+            float cmd = steer_test_active ? steer_test_cmd : (steer + g_set.steer_trim / 512.0f);
+            if (!steer_test_active && ok && g_car.imu_ok && gain) {
+                float yaw = g_set.gyro_rev ? -g_car.yaw_dps : g_car.yaw_dps;
+                float corr = (-yaw * gain / 100.0f) / 512.0f;
+                corr = corr < -0.78f ? -0.78f : corr > 0.78f ? 0.78f : corr;
+                cmd += corr;
+            }
+            cmd = cmd < -1.0f ? -1.0f : cmd > 1.0f ? 1.0f : cmd;
+            g_car.steer_out = cmd;
+
+            if (!g_car.battery || !steer_calibrated()) {
+                steer_motor(0);
+                steer_moving = false;
+                stall_ms = 0;
+            } else {
+                int smin = g_set.steer_pot_min;
+                int smax = g_set.steer_pot_max;
+                int smid = g_set.steer_pot_mid ? g_set.steer_pot_mid : (smin + smax) / 2;
+                int target_mv = cmd >= 0 ? (int)(smid + cmd * (smax - smid) + 0.5f)
+                                         : (int)(smid + cmd * (smid - smin) - 0.5f);
+                if (target_mv < smin)
+                    target_mv = smin;
+                if (target_mv > smax)
+                    target_mv = smax;
+
+                if (g_car.steer_stalled && abs(target_mv - stall_target_mv) >= 40) {
+                    g_car.steer_stalled = false;
+                    stall_ms = 0;
+                    stall_ref_mv = pot_mv;
+                }
+
+                int err = target_mv - pot_mv;
+                int aerr = abs(err);
+                if (g_car.steer_stalled) {
+                    steer_motor(0);
+                    steer_moving = false;
+                } else if (aerr <= STEER_DEADBAND_STOP_MV || (!steer_moving && aerr < STEER_DEADBAND_START_MV)) {
+                    steer_motor(0);
+                    steer_moving = false;
+                    stall_ms = 0;
+                    stall_ref_mv = pot_mv;
+                } else {
+                    steer_moving = true;
+                    float out = err * STEER_KP - d_pot * STEER_KD;
+                    if (fabsf(out) < STEER_MIN_DUTY)
+                        out = copysignf(STEER_MIN_DUTY, (float)err);
+                    if (out > STEER_MAX_DUTY)
+                        out = STEER_MAX_DUTY;
+                    else if (out < -STEER_MAX_DUTY)
+                        out = -STEER_MAX_DUTY;
+
+                    if (abs(pot_mv - stall_ref_mv) >= STEER_STALL_MOVE_MV) {
+                        stall_ref_mv = pot_mv;
+                        stall_ms = 0;
+                    } else {
+                        stall_ms += LOOP_MS;
+                        if (stall_ms >= STEER_STALL_MS) {
+                            g_car.steer_stalled = true;
+                            stall_target_mv = target_mv;
+                            steer_motor(0);
+                            steer_moving = false;
+                            ESP_LOGW(TAG, "steer stall guard: pot %d mV, target %d mV", pot_mv, target_mv);
+                            out = 0;
+                        }
+                    }
+                    if (g_set.steer_pot_inv)
+                        out = -out;
+                    steer_motor(out);
+                }
+            }
+        }
+#else
+        // 988..2012 us, the CRSF range, around this car's own centre (kept on a link loss: centred is straight)
+        float us = 1500.0f + g_set.steer_trim + steer * 512.0f;
         if (ok && g_car.imu_ok && gain) {
             // Counter-steer against the yaw rate: at 100 %, 1 us per deg/s
             float yaw = g_set.gyro_rev ? -g_car.yaw_dps : g_car.yaw_dps;
@@ -193,6 +526,7 @@ static void drive_task(void *arg)
         us = us < 900 ? 900 : us > 2100 ? 2100 : us;
         servo_us(us);
         g_car.steer_out = (us - 1500.0f) / 512.0f;
+#endif
 
         // ---- bench test ----
         if (bench_req_pct >= 0) {
@@ -291,6 +625,30 @@ void drive_init(void)
         .clk_cfg = LEDC_AUTO_CLK,
     };
     ESP_ERROR_CHECK(ledc_timer_config(&mt));
+#ifdef CAR_STOCK_STEER
+    battery_adc_add_ch(PIN_STEER_POT_ADC_CH);
+    ledc_timer_config_t srt = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .timer_num = STEER_TIMER,
+        .duty_resolution = STEER_BITS,
+        .freq_hz = STEER_HZ,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&srt));
+    ledc_channel_config_t ch[] = {
+        {.gpio_num = PIN_STEER_INA, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = STEER_CH_A, .timer_sel = STEER_TIMER,
+         .duty = 0},
+        {.gpio_num = PIN_STEER_INB, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = STEER_CH_B, .timer_sel = STEER_TIMER,
+         .duty = 0},
+        {.gpio_num = PIN_IN1, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = MOTOR_CH1, .timer_sel = MOTOR_TIMER,
+         .duty = 0},
+        {.gpio_num = PIN_IN2, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = MOTOR_CH2, .timer_sel = MOTOR_TIMER,
+         .duty = 0},
+    };
+    for (int i = 0; i < 4; i++)
+        ESP_ERROR_CHECK(ledc_channel_config(&ch[i]));
+    steer_motor(0);
+#else
     ledc_channel_config_t ch[] = {
         {.gpio_num = PIN_SERVO, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = SERVO_CH, .timer_sel = SERVO_TIMER,
          .duty = 0},
@@ -302,6 +660,7 @@ void drive_init(void)
     for (int i = 0; i < 3; i++)
         ESP_ERROR_CHECK(ledc_channel_config(&ch[i]));
     servo_us(1500 + g_set.steer_trim);
+#endif
     motor(0, 0);  // with an external ESC the DRV8874 just stays coasting
     if (g_set.esc_ext) {
         // Neutral from the first pulse: ESCs learn their neutral at power-up and refuse to arm off it

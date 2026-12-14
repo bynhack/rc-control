@@ -1,13 +1,51 @@
+#include "car.h"
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#ifdef CONFIG_CAR_BOARD_CORE_V2
+// Status on the V2 core board's single red LED D7 (GPIO36, active high):
+//   solid      link up
+//   slow blink no link (0.5 s on / 0.5 s off)
+//   fast blink battery low (0.1 s on / 0.1 s off)
+//   heartbeat  USB power only, no battery (0.1 s flash every 1 s)
+#include "driver/gpio.h"
+
+static void led_task(void *arg)
+{
+    for (int t = 0;; t++) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        int on;
+        if (!g_car.battery)
+            on = (t % 10) == 0;
+        else if (g_car.low)
+            on = t & 1;
+        else if (car_link_ok())
+            on = 1;
+        else
+            on = (t / 5) & 1;
+        gpio_set_level(PIN_STAT_LED, on);
+    }
+}
+
+void led_init(void)
+{
+    gpio_reset_pin(PIN_STAT_LED);
+    gpio_set_direction(PIN_STAT_LED, GPIO_MODE_OUTPUT);
+    gpio_set_level(PIN_STAT_LED, 0);
+}
+
+void led_task_start(void)
+{
+    xTaskCreatePinnedToCore(led_task, "led", 2048, NULL, 2, NULL, 0);
+}
+#else
 // Status on the SuperMini's own WS2812 (GPIO48):
 //   green      link up
 //   blue blink no link (radio off, or the EP2 not bound)
 //   red blink  battery low: throttle off
 //   white blink USB power only, no battery
-#include "car.h"
-
 #include "driver/rmt_tx.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 static rmt_channel_handle_t chan;
 static rmt_encoder_handle_t enc;
@@ -62,4 +100,5 @@ void led_task_start(void)
     if (chan)
         xTaskCreatePinnedToCore(led_task, "led", 2560, NULL, 2, NULL, 0);
 }
+#endif
 

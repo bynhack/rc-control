@@ -25,6 +25,7 @@ void power_init(void)
     gpio_set_level(PIN_HOLD, 1);
     held = true;
 
+    gpio_reset_pin(PIN_BTN);
     gpio_config_t btn = {
         .pin_bit_mask = 1ULL << PIN_BTN,
         .mode = GPIO_MODE_INPUT,
@@ -50,6 +51,10 @@ void power_off(void)
     // Outputs safe: motor coasting, VTX off, IR dark
     gpio_set_level(PIN_IN1, 0);
     gpio_set_level(PIN_IN2, 0);
+#ifdef CAR_STOCK_STEER
+    gpio_set_level(PIN_STEER_INA, 0);
+    gpio_set_level(PIN_STEER_INB, 0);
+#endif
     gpio_set_level(PIN_VTX_EN, 0);
     gpio_set_level(PIN_IR, 0);
     gpio_set_level(PIN_HOLD, 0);
