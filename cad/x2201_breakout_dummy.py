@@ -68,9 +68,9 @@ def load():
     """The board's data and its 3D models' vertices, refreshed from the .kicad_pcb when that is newer."""
     dump = os.path.join(HERE, "x2201_breakout_dummy_dump.py")
     newest = max(map(os.path.getmtime, (BOARD_PCB, dump)))
-    if not os.path.exists(PARTS_JSON) or newest > os.path.getmtime(PARTS_JSON):
+    if (not os.path.exists(PARTS_JSON) or newest > os.path.getmtime(PARTS_JSON)) and os.path.exists(KICAD_PY):
         subprocess.run([KICAD_PY, dump], check=True, stderr=subprocess.DEVNULL)
-    if not os.path.exists(MODELS_NPZ) or newest > os.path.getmtime(MODELS_NPZ):
+    if (not os.path.exists(MODELS_NPZ) or newest > os.path.getmtime(MODELS_NPZ)) and os.path.exists(KICAD_CLI):
         import trimesh
 
         with tempfile.TemporaryDirectory() as tmp:
