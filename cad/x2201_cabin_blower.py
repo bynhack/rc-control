@@ -72,6 +72,10 @@ ROUND = 1.2                     # the walls' upright outer corners
 # on the rail's outer edge (marked on a picture: about this far behind the rail's front end, read off
 # the picture, not measured) straight back to the outer end of the VTX's back wall; the other side likewise
 CUT_FROM = 4.6
+# The user, 2026-12-25, of the printed one: "it catches a little in front: 1-2 mm narrower in front is enough,
+# the angle less". So the cut starts at the rail's very front end, already this far in on each side (2 mm in
+# all), and runs to the same place at the back
+CUT_FRONT = 1.0
 # The user, 2026-11-30: a further version of the one 10 back: no front slots; two round holes instead,
 # 5.5, no allowance. Given for the left one: its inner side 12.77 from the plate's side on the same line
 # across, its back 29.12 from the plate's back edge on the same line along
@@ -144,7 +148,7 @@ def ghosts(back=0.0):
     return vtx, fan, boss
 
 
-def part(back=0.0, cut=False, posts=False, tongue=False):
+def part(back=0.0, cut=False, posts=False, tongue=False, v2=False):
     """back: the VTX's and the blower's bay this much further back (the user, 2026-11-30: a second
     version, 10 back; the feet and the plate where they are; then: the camera's arms back with it). The
     webs reach back under it; the roof's boss, which then stands over the bay's front wall, has its room
@@ -235,15 +239,31 @@ def part(back=0.0, cut=False, posts=False, tongue=False):
         b += (tp.plate().hull() if posts else tp.plate()).translate([du, 0, z_bed])   # its hull: no slots (its holes are cut again below)
     for (v0, v1), (r0, r1), zt in (((pod.fan_out, wf), (pod.fan_out, out), pod.z_bot),
                                    ((lip_v, lip_v + cab.WEB), (-out, vtx_out + cab.WEB), vtx_bot)):
-        b += Manifold.extrude(pod.rounded(-half_u, r0, du + tp.x0 + cab.RAIL_ON, r1, 2.0), tp.T).translate([0, 0, z_bed])
-        b += Manifold.extrude(pod.rounded(-half_u, r0, du + tp.x0 - cab.FOOT_GAP, r1, 2.0), cab.FOOT + 0.1).translate([0, 0, z_bed - cab.FOOT])
+        # the second generation's (the user, 2026-12-15): the feet forward by their own length, and nothing under
+        # the bay behind them (cut below, once the webs are on)
+        f0 = du + tp.x0 - cab.FOOT_GAP if v2 else -half_u
+        b += Manifold.extrude(pod.rounded(f0, r0, du + tp.x0 + cab.RAIL_ON, r1, 2.0), tp.T).translate([0, 0, z_bed])
+        b += Manifold.extrude(pod.rounded(f0, r0, f0 + du + tp.x0 - cab.FOOT_GAP + half_u, r1, 2.0), cab.FOOT + 0.1).translate([0, 0, z_bed - cab.FOOT])
         # nothing of a web hangs (the user, 2026-11-30): under it the rail and the foot are square at the back,
         # not rounded away from under its corner; and the VTX's web is under the frame's very edge
-        for u1, z0, z1 in ((du + tp.x0 + cab.RAIL_ON, z_bed, z_bed + tp.T), (du + tp.x0 - cab.FOOT_GAP, z_bed - cab.FOOT, z_bed + 0.1)):
+        for u1, z0, z1 in () if v2 else ((du + tp.x0 + cab.RAIL_ON, z_bed, z_bed + tp.T), (du + tp.x0 - cab.FOOT_GAP, z_bed - cab.FOOT, z_bed + 0.1)):
             b += box(-half_u, v0 if v0 < 0 else r0, z0, u1 - 2.0, r1 if v0 < 0 else v1, z1)
         rib = zt - 1.5   # behind the feet the web is a bracket: up at 45 degrees, then a rib under the bay
         behind = [(-half_u - min(back, rib - z_bed), rib), (-half_u - back, rib), (-half_u - back, zt)] if back else [(-half_u, zt)]
         b += along_v([(-half_u, z_bed)] + behind + [(half_u, zt), (front, z_top), (front, z_bed)], v0, v1)
+    if v2:   # all of it under the bay, behind the feet: only what is no lower than the bay's own underside stays
+        b -= box(-200, -200, -100, du + tp.x0 - cab.FOOT_GAP, 200, z_low)
+    if v2 and back:   # (not back, the bay still stands on the webs, over the feet)
+        # and so the bay hung by two thin ribs: the user, 2026-12-15: "the joint may stand higher". Each web
+        # up in front of the bay to the bay's front wall: on the VTX's side as high as that wall's lowered
+        # end
+        ua, uf = pk - back, half_u - back
+        b += along_v([(ua, z_low), (ua, sill), (uf, sill), (half_u, vtx_bot), (half_u, z_low)], lip_v, lip_v + cab.WEB)
+        # the blower's side not a wall stood on the strut (the user: out of keeping), but the strut itself run on
+        # forward, leaning as it leans, and narrowing down to the web's top
+        strut = [(wf, zw), (bl_out, bl_bot), (bl_out - 3, bl_bot), (bl_out - 3, bl_bot - FLOOR), (wf - cab.WEB, zw - 2.0), (wf, zw - 2.0)]
+        b += Manifold.batch_hull([pod.across(strut, uf - 0.5, uf), box(half_u - 0.5, wf - cab.WEB, zw - 2.0, half_u, wf, zw)])
+        b -= box(-200, -200, -100, du + tp.x0 - cab.FOOT_GAP, 200, z_low)   # again: the strut run forward hung 0.45 under it
     # the strut's knee, outside
     P, d1 = np.array([wf, zw]), np.array([0.0, -1.0])
     d2 = np.array([bl_out - wf, bl_bot - zw]) / np.hypot(bl_out - wf, bl_bot - zw)
@@ -254,9 +274,9 @@ def part(back=0.0, cut=False, posts=False, tongue=False):
     arc = [tuple(c + KNEE * np.array([np.cos(a), np.sin(a)])) for a in np.linspace(a1, a2, 17)]
     b -= pod.across([tuple(P + 0.01 * (d1 + d2) * -1)] + arc, -half_u - back - 1, half_u + 0.01)
     if cut:   # each side: the rail and the foot, from the rail's outer edge in to the web's outer face at the back
-        us = du + tp.x0 + cab.RAIL_ON - CUT_FROM
+        us = du + tp.x0 + cab.RAIL_ON + 0.1
         for sv, ve in ((-1, -wf), (1, wf)):   # the VTX's side at the blower's angle (the user: it was cut more)
-            pts = [(us, sv * out), (-half_u, ve), (-half_u - 5, ve), (-half_u - 5, sv * (out + 5)), (us, sv * (out + 5))]
+            pts = [(us, sv * (out - CUT_FRONT)), (-half_u, ve), (-half_u - 5, ve), (-half_u - 5, sv * (out + 5)), (us, sv * (out + 5))]
             b -= Manifold.extrude(pod.poly(pts[::-sv]), 60).translate([0, 0, -40])
     b ^= box(-200, -out, -100, 200, out, 100)
     for y in (yc, -yc) if cut else ():   # (that version only) the slots of x2201_fpv_testplate.py, their round ends further back
@@ -274,10 +294,10 @@ if __name__ == "__main__":
     import sys
 
     args = sys.argv[1:]
-    cut, posts, tongue = "cut" in args, "holes" in args, "tongue" in args
-    back = float(next((a for a in args if a not in ("cut", "holes", "tongue")), 0))
-    name = "x2201_cabin_blower" + (f"_back{back:g}" if back else "") + ("_cut" if cut else "") + ("_holes" if posts else "") + ("_tongue" if tongue else "")
-    b = part(back, cut, posts, tongue)
+    cut, posts, tongue, v2 = "cut" in args, "holes" in args, "tongue" in args, "v2" in args
+    back = float(next((a for a in args if a not in ("cut", "holes", "tongue", "v2")), 0))
+    name = "x2201_cabin_blower" + (f"_back{back:g}" if back else "") + ("_cut" if cut else "") + ("_holes" if posts else "") + ("_tongue" if tongue else "") + ("_v2" if v2 else "")
+    b = part(back, cut, posts, tongue, v2)
     vtx, fan, boss = ghosts(back)
     cam = pod.camera().translate([-back, 0, 0])
     print(f"VTX into the part {(b ^ vtx).volume():.2f} mm3, blower {(b ^ fan).volume():.2f}, camera {(b ^ cam).volume():.2f}, "
