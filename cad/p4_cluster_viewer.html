@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>P4 表盘组装演示</title>
+<style>
+  :root { --bg:#e4e7ea; --panel:#f7f8f9; --line:#cfd5db; --fg:#171c22; --muted:#56616d; --accent:#c9361f; --chip:#e9edf0; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1f24; --panel:#14171b; --line:#2d343c; --fg:#e8ebee; --muted:#96a1ad; --accent:#ff6a4d; --chip:#232930; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.6 "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; display: grid; grid-template-columns: minmax(0,1fr) 300px; grid-template-rows: minmax(0,1fr) auto; height: 100dvh; }
+  #view { position: relative; min-height: 0; overflow: hidden; }
+  #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  .now { position: absolute; left: 24px; top: 20px; right: 24px; max-width: 34em; pointer-events: none; }
+  .now h1 { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+  .now p { margin: 6px 0 0; color: var(--muted); }
+  .kit { display: inline-block; margin-top: 8px; padding: 2px 10px; border-radius: 4px; background: #e8b400; color: #221a00; font-size: 14px; font-weight: 600; }
+  .kit:empty { display: none; }
+  nav { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 16px 12px; }
+  nav h2 { font-size: 14px; font-weight: 600; color: var(--muted); margin: 14px 8px 4px; }
+  nav h2:first-child { margin-top: 0; }
+  nav button { width: 100%; text-align: left; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; padding: 7px 8px; cursor: pointer; display: flex; gap: 10px; }
+  nav button span { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 1.4em; }
+  nav button:hover { background: var(--chip); }
+  nav button[aria-current="true"] { background: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { nav button[aria-current="true"] { color: #1c0803; } }
+  nav button[aria-current="true"] span { color: inherit; }
+  footer { grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); }
+  .btn { font: inherit; min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); color: var(--fg); cursor: pointer; white-space: nowrap; }
+  .btn.main { background: var(--fg); color: var(--panel); border-color: var(--fg); min-width: 7em; }
+  .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .btn:focus-visible, nav button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; gap: 8px; }
+  label { display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
+  input[type=range] { accent-color: var(--accent); width: 140px; }
+  .tip { color: var(--muted); font-size: 13px; margin-left: auto; }
+  @media (max-width: 820px) {
+    body { grid-template-columns: minmax(0,1fr); }
+    nav { display: none; } .tip { display: none; }
+    .now { left: 16px; right: 16px; top: 14px; } .now h1 { font-size: 20px; } .now p { font-size: 14px; }
+    footer { padding-inline: 12px; gap: 8px; } .btn { padding: 0 12px; } input[type=range] { width: 100px; }
+  }
+</style>
+</head>
+<body>
+<main id="view">
+  <div class="now" aria-live="polite"><h1 id="t"></h1><p id="d"></p><div class="kit" id="k"></div></div>
+</main>
+<nav id="nav" aria-label="组装步骤"></nav>
+<footer>
+  <div class="row">
+    <button class="btn" id="prev">上一步</button>
+    <button class="btn main" id="play">播放</button>
+    <button class="btn" id="next">下一步</button>
+  </div>
+  <label for="ex">拆开 <input id="ex" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <button class="btn" id="xray" aria-pressed="false">透视外壳</button>
+  <span class="tip">拖动旋转，滚轮缩放</span>
+</footer>
+<script type="text/plain" id="three-core">/*CORE*/</script>
+<script type="text/plain" id="three-main">/*MAIN*/</script>
+<script type="text/plain" id="three-orbit">/*ORBIT*/</script>
+<script type="text/plain" id="data">/*DATA*/</script>
+<script type="module">
+// Everything inlined above is gzip + base64.
+const src = async id => {
+  const bytes = Uint8Array.from(atob(document.getElementById(id).textContent), c => c.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+};
+const blob = s => URL.createObjectURL(new Blob([s], { type: "text/javascript" }));
+const coreURL = blob(await src("three-core"));
+const mainURL = blob((await src("three-main")).replaceAll("./three.core.min.js", coreURL));
+const THREE = await import(mainURL);
+const { OrbitControls } = await import(blob((await src("three-orbit")).replace(/from\s*['"]three['"]/, `from "${mainURL}"`)));
+const D = JSON.parse(await src("data"));
+const $ = id => document.getElementById(id), N = D.steps.length;
+const V = a => new THREE.Vector3(...a);
+
+const host = $("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(32, 1, 5, 4000);
+cam.up.set(0, 0, 1);
+const orbit = new OrbitControls(cam, renderer.domElement);
+orbit.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6b727a, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+sun.position.set(-180, -260, 380); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
+Object.assign(sun.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 50, far: 1100 });
+scene.add(sun);
+const rim = new THREE.DirectionalLight(0xffffff, 1.3); rim.position.set(240, 260, 160); scene.add(rim);
+
+const parts = D.parts.map(p => {
+  const bytes = Uint8Array.from(atob(p.tris), c => c.charCodeAt(0));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes.buffer), v => v / 100), 3));
+  g.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color: p.color, roughness: p.metal ? 0.35 : 0.65, metalness: p.metal ? 0.6 : 0, flatShading: true, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+  return { ...p, mesh, mat };
+});
+// A dashboard on the screen, so it is clear which way it faces.
+{
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 600;
+  const x = c.getContext("2d");
+  x.fillStyle = "#0a0b0d"; x.fillRect(0, 0, 1024, 600);
+  x.lineWidth = 26; x.strokeStyle = "#2a2f36"; x.beginPath(); x.arc(512, 320, 220, Math.PI * .8, Math.PI * 2.2); x.stroke();
+  x.strokeStyle = "#ff4b2e"; x.beginPath(); x.arc(512, 320, 220, Math.PI * .8, Math.PI * 1.75); x.stroke();
+  x.fillStyle = "#fff"; x.textAlign = "center"; x.font = "600 190px system-ui"; x.fillText("42", 512, 380);
+  x.font = "40px system-ui"; x.fillStyle = "#9aa4af"; x.fillText("km/h", 512, 450);
+  for (let i = 0; i < 12; i++) { x.fillStyle = i < 6 ? "#2ee86b" : i < 9 ? "#ffcc1e" : "#3a2020"; x.beginPath(); x.arc(270 + i * 44, 45, 14, 0, 7); x.fill(); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const [o, u, v] = D.lcd.map(V), g = new THREE.BufferGeometry();
+  const q = [o, o.clone().add(u), o.clone().add(u).add(v), o.clone().add(v)];
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(q.flatMap(p => p.toArray())), 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  parts.find(p => p.name === "board").mesh.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })));
+}
+
+const ease = t => t * t * (3 - 2 * t), accent = new THREE.Color(0xff5a2a), black = new THREE.Color(0);
+let pos = N, target = null, playing = false, hold = 0, xray = false, shownStep = -1, camMove = null;
+
+// left = 1: out at the path's start; 0: in place. A path is the offsets from start to just before 0.
+function along(path, left) {
+  const pts = [...path.map(V), new THREE.Vector3()], len = [0];
+  for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  const s = (1 - left) * len.at(-1);
+  for (let i = 1; i < pts.length; i++) if (s <= len[i] || i === pts.length - 1)
+    return pts[i - 1].clone().lerp(pts[i], len[i] === len[i - 1] ? 1 : Math.min(1, (s - len[i - 1]) / (len[i] - len[i - 1])));
+}
+function layout() {
+  const e = pos >= N ? +$("ex").value : 0, step = Math.min(N, Math.max(0, Math.ceil(pos - 1e-6) - 1)), done = pos >= N - 1e-6;
+  for (const p of parts) {
+    const off = new THREE.Vector3();
+    const clamp = t => ease(THREE.MathUtils.clamp(t, 0, 1));
+    for (const [k, path] of p.moves) off.add(along(path, 1 - clamp((pos - k) / (p.tilt && p.tilt[0] === k ? 0.55 : 0.85))));
+    if (p.tilt) { // comes in leaning, then swings flat about its lower edge
+      const [k, deg, [y, z]] = p.tilt, a = (1 - clamp((pos - k - 0.5) / 0.4)) * deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      p.mesh.rotation.x = a;
+      off.y += y - (c * y - s * z); off.z += z - (s * y + c * z);
+    }
+    if (e) off.addScaledVector(V(p.explode), e);
+    p.mesh.position.copy(off);
+    p.mesh.visible = done || p.show.some(([a, b]) => pos > a + 1e-6 && pos <= b + 1e-6);
+    const on = !done && p.moves.some(([k]) => k === step) && D.steps[step].parts.includes(p.name);
+    p.mat.emissive.copy(on ? accent : black); p.mat.emissiveIntensity = on ? 0.28 : 0;
+    const clear = p.shell && (xray || (!done && (D.steps[step].see || []).includes(p.name)));
+    if (p.mat.transparent !== clear) { p.mat.transparent = clear; p.mat.needsUpdate = true; }
+    p.mat.opacity = clear ? 0.28 : 1; p.mat.depthWrite = !clear; p.mesh.castShadow = !clear;
+  }
+  $("ex").disabled = !done;
+  const now = done ? N : step;
+  if (now !== shownStep) {
+    shownStep = now;
+    const s = done ? D.done : D.steps[step];
+    $("t").textContent = s.title; $("d").textContent = s.text; $("k").textContent = s.kit || "";
+    document.querySelectorAll("nav button").forEach((b, i) => b.setAttribute("aria-current", i === now));
+    camMove = { t: 0, p0: cam.position.clone(), q0: orbit.target.clone(), p1: V(s.cam[0]), q1: V(s.cam[1]) };
+  }
+}
+function go(to) { target = THREE.MathUtils.clamp(to, 0, N); }
+const setPlay = on => { playing = on; $("play").textContent = on ? "暂停" : "播放"; };
+function jump(i) { setPlay(false); $("ex").value = 0; if (i >= N) { pos = N; target = null; } else { pos = i + 0.001; target = i + 1 - (i === N - 1 ? 0.0001 : 0); } hold = 0.5; layout(); }
+let group = "";
+[...D.steps, D.done].forEach((s, i) => {
+  if (s.group !== group) { group = s.group; const h = document.createElement("h2"); h.textContent = group; $("nav").append(h); }
+  const b = document.createElement("button"), n = document.createElement("span");
+  n.textContent = i < N ? i + 1 : "✓"; b.append(n, s.short); b.onclick = () => jump(i); $("nav").append(b);
+});
+$("play").onclick = () => { if (playing) return setPlay(false); if (pos >= N - 1e-6) { pos = 0.001; hold = 0.6; $("ex").value = 0; } setPlay(true); target = Math.floor(pos + 1e-3) + 1; layout(); };
+$("next").onclick = () => jump(Math.min(N, shownStep + 1));
+$("prev").onclick = () => jump(Math.max(0, shownStep - 1));
+$("xray").onclick = () => { xray = !xray; $("xray").setAttribute("aria-pressed", xray); layout(); };
+$("ex").oninput = () => { // the camera backs off as the parts spread
+  layout();
+  const e = +$("ex").value, [p0, q0] = D.done.cam.map(V), [p1, q1] = D.done.spread.map(V), q = q0.lerp(q1, e);
+  camMove = null; orbit.target.copy(q); cam.position.copy(fit(p0.lerp(p1, e), q));
+};
+orbit.addEventListener("start", () => { camMove = null; });
+
+function fit(p, q) { // step back on narrow screens
+  const k = Math.max(0.78, 0.86 / cam.aspect);
+  return q.clone().add(p.clone().sub(q).multiplyScalar(k));
+}
+new ResizeObserver(() => {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+}).observe(host);
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+cam.aspect = host.clientWidth / host.clientHeight;
+cam.position.copy(fit(V(D.done.cam[0]), V(D.done.cam[1]))); orbit.target.copy(V(D.done.cam[1]));
+layout(); camMove = null;
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (camMove) {
+    camMove.t = Math.min(1, camMove.t + dt * (still ? 99 : 1.4));
+    const k = ease(camMove.t);
+    cam.position.lerpVectors(camMove.p0, fit(camMove.p1, camMove.q1), k); orbit.target.lerpVectors(camMove.q0, camMove.q1, k);
+    if (camMove.t >= 1) camMove = null;
+  }
+  if (hold > 0) hold -= dt;
+  else if (target !== null) {
+    pos = still ? target : Math.min(target, pos + dt / 1.9);
+    layout();
+    if (pos >= target) {
+      target = null;
+      if (playing) { if (pos >= N - 1e-6) setPlay(false); else { target = Math.floor(pos + 1e-3) + 1; hold = 1.6; } }
+    }
+  }
+  orbit.update(); renderer.render(scene, cam);
+});
+window.demo = { jump, get pos() { return pos; } };
+</script>
+</body>
+</html>

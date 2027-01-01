@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>赛车模拟座舱</title>
+<meta name="claude:search" content="A full-screen 3D sim racing cockpit for phones. Drag to look around, tap to sit in the driver's seat and tap again to get out. A live race lap runs on the monitor while the steering wheel and dashboard move with it. Like a racing game's garage view. 赛车模拟器座舱 3D 展示。">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="description" content="坐进驾驶位看一圈：拖动旋转，点一下进出座位。">
+<meta property="og:title" content="赛车模拟座舱">
+<meta property="og:description" content="坐进驾驶位看一圈：拖动旋转，点一下进出座位。">
+<meta name="theme-color" content="#14181d">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  /* One dark garage, edge to edge; the only words are one line at the bottom. */
+  :root { --garage: #14181d; --ink: #f1f4f7; --shade: rgb(10 12 15 / .55); --body: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; color-scheme: dark; }
+  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: var(--garage); color: var(--ink); font: 15px/1.4 var(--body); }
+  #stage { position: fixed; inset: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+  #stage canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+  #hint { position: absolute; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; margin: 0; padding: 8px 16px; border-radius: 4px; background: var(--shade); text-align: center; pointer-events: none; transition: opacity .6s; }
+  @media (max-height: 480px) { #hint { bottom: calc(10px + env(safe-area-inset-bottom)); padding: 5px 12px; font-size: 13px; } }
+  #hint.gone { opacity: 0; }
+</style>
+</head>
+<body>
+<main id="stage"><p id="hint" role="status">正在载入座舱</p></main>
+<script type="text/plain" id="head">/*HEAD*/</script>
+<script type="text/plain" id="geo">/*GEO*/</script>
+<script type="module">/*SHOW*/</script>
+</body>
+</html>

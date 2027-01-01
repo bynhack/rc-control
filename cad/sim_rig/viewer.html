@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>赛车座舱 3D 仿真</title>
+<style>
+  :root { --bg:#d4d7da; --panel:#f6f7f8; --line:#ccd2d8; --fg:#171c22; --muted:#55606b; --accent:#c9361f; --chip:#e7ebee; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --panel:#15181c; --line:#2d343c; --fg:#e8ebee; --muted:#9aa5b0; --accent:#ff6a4d; --chip:#242a31; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--panel); color: var(--fg); font: 15px/1.5 "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; display: grid; grid-template-rows: minmax(0,1fr) auto; height: 100dvh; }
+  #view { position: relative; min-height: 0; overflow: hidden; background: var(--bg); }
+  #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #view canvas:active { cursor: grabbing; }
+  .read { position: absolute; left: 16px; top: 14px; padding: 8px 14px; border-radius: 6px; background: rgb(18 21 25 / .78); color: #fff; pointer-events: none; }
+  .read b { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 6px; }
+  .read small { display: block; color: #c2c9d0; font-size: 13px; }
+  footer { border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); display: grid; gap: 8px; max-height: 46dvh; overflow-y: auto; font-size: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: space-between; }
+  .sliders { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 4px 24px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; min-height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); color: var(--fg); cursor: pointer; white-space: nowrap; }
+  button[aria-pressed="true"] { background: var(--fg); color: var(--panel); border-color: var(--fg); }
+  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  label { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  label input { grid-column: 1 / -1; }
+  label span, .cap { color: var(--muted); }
+  .cap { margin-right: 2px; }
+  output { grid-column: 2; grid-row: 1; text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); min-height: 24px; margin: 0; }
+  details { color: var(--muted); font-size: 14px; }
+  summary { cursor: pointer; color: var(--fg); width: max-content; }
+  details ul { margin: 6px 0 0; padding-left: 1.2em; max-width: 60em; }
+  #err { position: absolute; inset: auto 16px 16px; color: #fff; background: #8e1c0c; padding: 8px 12px; border-radius: 6px; }
+  #err:empty { display: none; }
+  @media (max-width: 700px) { .sliders { grid-template-columns: repeat(2, minmax(0,1fr)); } footer { padding-inline: 12px; } .bar { gap: 8px; } button { min-height: 36px; } .read { left: 10px; top: 10px; padding: 6px 10px; } .read b { font-size: 20px; } }
+</style>
+</head>
+<body>
+<main id="view">
+  <div class="read" aria-live="off">表盘被方向盘挡住<b id="hid">0%</b><small id="where"></small></div>
+  <div id="err" role="alert"></div>
+</main>
+<footer>
+  <div class="bar">
+    <div class="row" id="views" role="group" aria-label="视角"></div>
+    <div class="row" id="turns" role="group" aria-label="方向盘快捷角度"><span class="cap">方向盘</span></div>
+    <div class="row" id="mons" role="group" aria-label="显示器尺寸"><span class="cap">显示器（寸）</span></div>
+  </div>
+  <div class="sliders">
+    <label for="turn"><span>方向盘转角</span><output id="turnO"></output><input id="turn" type="range" min="-180" max="180" step="1" value="0"></label>
+    <label for="up"><span>眼睛高出方向盘中心</span><output id="upO"></output><input id="up" type="range" min="100" max="420" step="10"></label>
+    <label for="back"><span>眼睛离方向盘</span><output id="backO"></output><input id="back" type="range" min="420" max="850" step="10"></label>
+    <label for="mz"><span>显示器高低</span><output id="mzO"></output><input id="mz" type="range" min="-150" max="200" step="5" value="0"></label>
+  </div>
+  <details><summary>哪些尺寸是真的，哪些是假设</summary><ul>
+    <li>表盘：前框和屏幕是原设计的真实尺寸；后壳是新的前探版，还没打印过。</li>
+    <li>底座：MOZA R5 Pro。总高、总长、两个孔的间距来自说明书，其余按说明书图纸量出来，误差约 0.5 mm。</li>
+    <li>方向盘：280 mm 方程式盘圈，外形描自官方图片。盘面离底座的距离是量图估的，误差约 1 cm。</li>
+    <li>座椅支架：按你给的尺寸图做。图上没标圆管粗细，按 50 mm 算；曲线部分照图描。踏板摆放、眼睛位置、显示器尺寸和高低：都是假设。眼睛高度从方向盘中心算起，坐好后量一下再拖滑块最准。</li>
+  </ul></details>
+</footer>
+<script type="text/plain" id="three-core">/*CORE*/</script>
+<script type="text/plain" id="three-main">/*MAIN*/</script>
+<script type="text/plain" id="three-orbit">/*ORBIT*/</script>
+<script type="text/plain" id="head">/*HEAD*/</script>
+<script type="text/plain" id="geo">/*GEO*/</script>
+<script type="text/plain" id="track">/*TRACK*/</script>
+<script type="module">
+const $ = id => document.getElementById(id);
+addEventListener("error", e => { $("err").textContent = "页面出错：" + e.message; });
+addEventListener("unhandledrejection", e => { $("err").textContent = "页面出错：" + (e.reason?.message || e.reason); });
+const raw = id => Uint8Array.from(atob($(id).textContent), c => c.charCodeAt(0));
+const unzip = id => new Response(new Blob([raw(id)]).stream().pipeThrough(new DecompressionStream("gzip")));
+const blob = s => URL.createObjectURL(new Blob([s], { type: "text/javascript" }));
+const coreURL = blob(await unzip("three-core").text());
+const mainURL = blob((await unzip("three-main").text()).replaceAll("./three.core.min.js", coreURL));
+const THREE = await import(mainURL);
+const { OrbitControls } = await import(blob((await unzip("three-orbit").text()).replace(/from\s*['"]three['"]/, `from "${mainURL}"`)));
+const D = JSON.parse(await unzip("head").text()), G = await unzip("geo").arrayBuffer();
+const V = a => new THREE.Vector3(...a), rad = Math.PI / 180, clamp = THREE.MathUtils.clamp;
+
+// ---- scene ----
+const host = $("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+host.prepend(renderer.domElement);
+const cv = renderer.domElement;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc3c7ca);
+{ // soft boxes to reflect, so black parts still show their shape
+  const room = new THREE.Scene(), b = new THREE.BoxGeometry();
+  const add = (c, k, p, s) => { const m = new THREE.Mesh(b, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.BackSide })); m.position.set(...p); m.scale.set(...s); if (k > 2) m.material.side = THREE.DoubleSide; room.add(m); };
+  add(0x8a9097, 0.55, [0, 0, 0], [20, 20, 20]);
+  add(0xffffff, 9, [-6, -5, 7], [4, 4, .2]); add(0xfff2e0, 7, [4, 2, 8], [5, 4, .2]); add(0xdfeaff, 6, [9, -3, 2], [.2, 5, 4]); add(0xffffff, 3, [-9, 3, 1], [.2, 7, 3]);
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(room, 0.03).texture;
+  scene.environmentIntensity = 1.5;
+}
+const sun = new THREE.DirectionalLight(0xffffff, 2.6);
+sun.position.set(-1300, -1500, 2100); sun.target.position.set(0, -100, -300); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.2; sun.shadow.radius = 5;
+Object.assign(sun.shadow.camera, { left: -1300, right: 1300, top: 1300, bottom: -1300, near: 500, far: 4800 });
+scene.add(sun, sun.target);
+const fill = new THREE.DirectionalLight(0xdde8ff, 1.1); fill.position.set(1800, -600, 700); scene.add(fill);
+const flat = (w, h, c, r) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: c, roughness: r, envMapIntensity: .3 }));
+const floor = flat(16000, 12000, 0x67625c, 0.8); floor.position.z = D.floor; floor.receiveShadow = true;
+const wall = flat(16000, 5000, 0x8d9397, 1); wall.rotation.x = Math.PI / 2; wall.position.set(0, 1400, D.floor + 2500); wall.receiveShadow = true;
+scene.add(floor, wall);
+
+const wheel = new THREE.Group(); wheel.position.copy(V(D.axis)); scene.add(wheel);
+const groups = { fixed: new THREE.Group(), cluster: new THREE.Group(), monbar: new THREE.Group(), wheel };
+const monitor = new THREE.Group(); monitor.add(groups.monbar); scene.add(groups.fixed, groups.cluster, monitor);
+const mats = {};
+for (const [k, m] of Object.entries(D.mats)) {
+  const c = new THREE.Color().setRGB(...m.c, THREE.LinearSRGBColorSpace);
+  mats[k] = new THREE.MeshStandardMaterial({ color: c, metalness: m.m, roughness: m.r, emissive: c, emissiveIntensity: m.e });
+}
+const img = new Image(); img.src = "data:image/jpeg;base64," + $("track").textContent.trim(); await img.decode();
+const dash = document.createElement("canvas"); dash.width = 1024; dash.height = 600;
+const dashTex = new THREE.CanvasTexture(dash); dashTex.colorSpace = THREE.SRGBColorSpace; dashTex.anisotropy = 8;
+const lcdMat = new THREE.MeshBasicMaterial({ map: dashTex, toneMapped: false });
+const trackMat = aspect => {
+  const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true;
+  const k = Math.min(1, 16 / 9 / aspect); t.repeat.y = k; t.offset.y = (1 - k) * 0.55; // wider screens show a lower slice
+  return new THREE.MeshBasicMaterial({ map: t, toneMapped: false });
+};
+const ink = new THREE.MeshBasicMaterial({ color: 0xd9dde1, side: THREE.DoubleSide, toneMapped: false });
+const tris = { wheel: [], cluster: [] };
+for (const h of D.meshes) {
+  const n = h.n, P = new Int16Array(G, h.p[0], n * 3), Q = new Int8Array(G, h.q[0], n * 3), I = new Int32Array(G, h.i[0], h.i[1]);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), idx = new Uint32Array(I.length);
+  for (let k = 0; k < 3; k++) for (let i = 0, a = 0; i < n; i++) {
+    a = (a + P[k * n + i]) << 16 >> 16;
+    pos[i * 3 + k] = (a + 32767) * h.sc + h.lo[k]; nor[i * 3 + k] = Q[k * n + i] / 127;
+  }
+  for (let i = 0, a = 0; i < I.length; i++) idx[i] = a += I[i];
+  const solid = !h.uv && !h.name.startsWith("label") && !h.name.startsWith("wheel_line");
+  if (solid && (h.group === "wheel" || h.name === "cluster_front" || h.name === "cluster_body")) tris[h.group].push([pos.slice(), idx]);
+  if (h.group === "wheel") for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] -= D.axis[k];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  let mat = h.name.startsWith("label") ? ink : mats[h.mat];
+  if (h.uv) {
+    g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(h.uv), 2));
+    g.computeBoundingBox(); const s = g.boundingBox.getSize(new THREE.Vector3());
+    mat = h.name === "cluster_lcd" ? lcdMat : trackMat(s.x / s.z);
+  }
+  const mesh = new THREE.Mesh(g, mat); mesh.name = h.name;
+  mesh.castShadow = solid; mesh.receiveShadow = !h.uv;
+  if (!groups[h.group]) { groups[h.group] = new THREE.Group(); monitor.add(groups[h.group]); }
+  groups[h.group].add(mesh);
+}
+
+// ---- dashboard ----
+const x2 = dash.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tops = [78, 118, 158, 198, 238, 276];
+function drawDash(t) {
+  const c = t % 26; // up through the gears, then braking
+  const v = c < 19 ? 62 + 208 * (1 - Math.exp(-c / 8)) : 252 - (c - 19) * 27;
+  let g = tops.findIndex(s => v < s); if (g < 0) g = 5;
+  const lo = g ? tops[g - 1] * 0.72 : 0, rpm = clamp((v - lo) / (tops[g] - lo), 0, 1), x = x2;
+  x.fillStyle = "#08090b"; x.fillRect(0, 0, 1024, 600);
+  for (let i = 0; i < 12; i++) { const on = rpm > 0.4 + i * 0.05; x.fillStyle = i < 5 ? (on ? "#2ee86b" : "#12301d") : i < 9 ? (on ? "#ffcc1e" : "#352c0c") : on ? "#ff3524" : "#3a1512"; x.beginPath(); x.arc(237 + i * 50, 44, 16, 0, 7); x.fill(); }
+  const A = .8 * Math.PI, S = 1.4 * Math.PI;
+  x.lineWidth = 30; x.strokeStyle = "#262b32"; x.beginPath(); x.arc(512, 330, 215, A, A + S); x.stroke();
+  x.strokeStyle = "#7c1d12"; x.beginPath(); x.arc(512, 330, 215, A + S * .88, A + S); x.stroke();
+  x.strokeStyle = rpm > .88 ? "#ff3524" : "#ff7a3c"; x.beginPath(); x.arc(512, 330, 215, A, A + S * (.12 + .88 * rpm)); x.stroke();
+  x.textAlign = "center"; x.fillStyle = "#fff"; x.font = "600 210px system-ui"; x.fillText(g + 1, 512, 385);
+  x.font = "600 58px system-ui"; x.fillText(Math.round(v), 512, 478); x.font = "26px system-ui"; x.fillStyle = "#95a0ab"; x.fillText("km/h", 512, 516);
+  const lap = 48.2 + t % 60, mm = s => Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
+  for (const [l, y, a, b, col] of [[0, 150, "圈数", "7 / 15"], [0, 290, "本圈", mm(lap)], [0, 430, "最快", "1:42.3", "#c77dff"], [1, 150, "名次", "P3"], [1, 290, "差距", "-0.21", "#2ee86b"], [1, 430, "油量", "18.4 L"]]) {
+    x.textAlign = l ? "right" : "left"; const px = l ? 984 : 40;
+    x.font = "28px system-ui"; x.fillStyle = "#95a0ab"; x.fillText(a, px, y); x.font = "600 52px system-ui"; x.fillStyle = col || "#fff"; x.fillText(b, px, y + 56);
+  }
+  dashTex.needsUpdate = true;
+}
+
+// ---- how much of the screen the wheel hides: its triangles projected onto the screen from the eye ----
+const eye = V(D.eye), KW = 256, KH = 150;
+const kc = document.createElement("canvas"); kc.width = KW; kc.height = KH; const kx = kc.getContext("2d", { willReadFrequently: true });
+const [lo, lu, lv] = D.lcd.map(V), lu2 = lu.lengthSq(), lv2 = lv.lengthSq(), ln = lu.clone().cross(lv).normalize();
+function mask(list, deg) {
+  const c = Math.cos(deg * rad), s = Math.sin(deg * rad), [ax, , az] = D.axis, N = ln.dot(lo) - ln.dot(eye);
+  kx.clearRect(0, 0, KW, KH); kx.beginPath();
+  for (const [p, idx] of list) {
+    const n = p.length / 3, X = new Float32Array(n), Y = new Float32Array(n), ok = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const x0 = p[i * 3] - ax, z0 = p[i * 3 + 2] - az;
+      const dx = x0 * c + z0 * s + ax - eye.x, dy = p[i * 3 + 1] - eye.y, dz = -x0 * s + z0 * c + az - eye.z;
+      const r = (dx * ln.x + dy * ln.y + dz * ln.z) / N; // 1 on the screen's plane
+      ok[i] = r > 1e-4 ? (r < 0.9999 ? 1 : 2) : 0; if (!ok[i]) continue;
+      const qx = eye.x + dx / r - lo.x, qy = eye.y + dy / r - lo.y, qz = eye.z + dz / r - lo.z;
+      X[i] = (qx * lu.x + qy * lu.y + qz * lu.z) / lu2 * KW; Y[i] = (1 - (qx * lv.x + qy * lv.y + qz * lv.z) / lv2) * KH;
+    }
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], b = idx[i + 1], d = idx[i + 2];
+      if (!ok[a] || !ok[b] || !ok[d] || (ok[a] & ok[b] & ok[d]) === 2) continue;
+      if ((X[b] - X[a]) * (Y[d] - Y[a]) - (X[d] - X[a]) * (Y[b] - Y[a]) >= 0) continue; // one side of the solid is enough
+      if (Math.max(X[a], X[b], X[d]) < 0 || Math.min(X[a], X[b], X[d]) > KW || Math.max(Y[a], Y[b], Y[d]) < 0 || Math.min(Y[a], Y[b], Y[d]) > KH) continue;
+      kx.moveTo(X[a], Y[a]); kx.lineTo(X[b], Y[b]); kx.lineTo(X[d], Y[d]); kx.closePath();
+    }
+  }
+  kx.fill();
+  return kx.getImageData(0, 0, KW, KH).data;
+}
+let hoodKey = "", hood = null;
+function hidden(deg) {
+  const key = eye.toArray().join();
+  if (key !== hoodKey) { hoodKey = key; hood = mask(tris.cluster, 0); }
+  const w = mask(tris.wheel, deg);
+  let n = 0; for (let i = 3; i < w.length; i += 4) if (w[i] > 127 && hood[i] <= 127) n++;
+  return n / (KW * KH) * 100;
+}
+
+// ---- cameras ----
+const cam = new THREE.PerspectiveCamera(50, 1, 15, 14000); cam.up.set(0, 0, 1);
+const orbit = new OrbitControls(cam, cv); orbit.enableDamping = true; orbit.maxDistance = 4200; orbit.minDistance = 120; orbit.zoomToCursor = true;
+const VIEWS = {
+  driver: { t: "驾驶位" },
+  orbit: { t: "整体", p: [-1750, -1500, 780], q: [0, -150, -290], f: 50 },
+  close: { t: "表盘近看", p: [-360, -470, 170], q: [0, 10, -30], f: 44 },
+  side: { t: "表盘侧面", p: [-720, -40, -20], q: [0, -10, -45], f: 36 },
+  rear: { t: "支架背面", p: [1500, 1250, 420], q: [0, -60, -260], f: 50 },
+};
+let view = "driver", yaw = 0, pitch = 0, zoom = 1, aspect = 1.6;
+const HOME_PITCH = () => Math.atan2(95 - eye.z, 60 - eye.y); // between the cluster and the monitor
+function setFov() {
+  const base = view === "driver" ? (aspect > 1.15 ? 46 : 62) / zoom : VIEWS[view].f * (aspect < 1 ? 1.5 : 1);
+  cam.fov = clamp(base, 12, 100); cam.aspect = aspect; cam.updateProjectionMatrix();
+}
+function place() {
+  if (view !== "driver") return;
+  cam.position.copy(eye);
+  const p = clamp(HOME_PITCH() + pitch, -1.4, 1.2);
+  cam.lookAt(eye.x + Math.sin(yaw) * Math.cos(p), eye.y + Math.cos(yaw) * Math.cos(p), eye.z + Math.sin(p));
+}
+function setView(v) {
+  view = v; yaw = pitch = 0; zoom = 1; orbit.enabled = v !== "driver"; setFov();
+  if (orbit.enabled) { const k = aspect < 1 ? 1.15 : 1, q = V(VIEWS[v].q); orbit.target.copy(q); cam.position.copy(q.clone().add(V(VIEWS[v].p).sub(q).multiplyScalar(k))); orbit.update(); }
+  place(); press("views", v);
+}
+const touches = new Map(); let pinch = 0;
+cv.addEventListener("pointerdown", e => { if (view !== "driver") return; touches.set(e.pointerId, [e.clientX, e.clientY]); cv.setPointerCapture(e.pointerId); pinch = 0; });
+cv.addEventListener("pointermove", e => {
+  const a = touches.get(e.pointerId); if (!a || view !== "driver") return;
+  if (touches.size === 1) { const k = cam.fov * rad / host.clientHeight; yaw = clamp(yaw - (e.clientX - a[0]) * k, -1.6, 1.6); pitch = clamp(pitch + (e.clientY - a[1]) * k, -1.2, 1.2); }
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2) { const [p, q] = [...touches.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (pinch) zoom = clamp(zoom * d / pinch, .6, 4); pinch = d; setFov(); }
+  place();
+});
+for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, e => { touches.delete(e.pointerId); pinch = 0; });
+cv.addEventListener("wheel", e => { if (view !== "driver") return; e.preventDefault(); zoom = clamp(zoom * Math.exp(-e.deltaY * .001), .6, 4); setFov(); }, { passive: false });
+
+// ---- controls ----
+const press = (box, v) => $(box).querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === String(v)));
+const button = (box, v, text, fn) => { const b = document.createElement("button"); b.type = "button"; b.dataset.v = v; b.textContent = text; b.onclick = fn; $(box).append(b); };
+for (const [k, v] of Object.entries(VIEWS)) button("views", k, v.t, () => setView(k));
+let angle = 0, auto = false, dirty = true;
+function setAngle(a) { angle = a; wheel.rotation.y = a * rad; $("turn").value = a; $("turnO").textContent = Math.round(a) + "°"; dirty = true; press("turns", auto ? "auto" : a); }
+for (const a of [0, 45, 90, 180]) button("turns", a, a ? a + "°" : "回正", () => { auto = false; setAngle(a); });
+button("turns", "auto", "自动转", () => { auto = !auto; autoT = 0; setAngle(auto ? 0 : Math.round(angle)); });
+$("turn").oninput = () => { auto = false; setAngle(+$("turn").value); };
+let size;
+function setMonitor(n) { size = n; for (const k in groups) if (k.startsWith("mon") && k !== "monbar") groups[k].visible = k === "mon" + n; press("mons", n); }
+for (const n of Object.keys(groups).filter(k => /^mon\d/.test(k)).map(k => k.slice(3)).sort()) button("mons", n, n, () => setMonitor(n));
+const cm = v => (v / 10).toFixed(0) + " cm";
+$("up").value = D.eye[2] - D.axis[2]; $("back").value = D.axis[1] - D.eye[1];
+function setEye() { eye.set(0, D.axis[1] - $("back").value, D.axis[2] + +$("up").value); $("upO").textContent = cm($("up").value); $("backO").textContent = cm($("back").value); dirty = true; place(); }
+$("up").oninput = $("back").oninput = setEye;
+$("mz").oninput = () => { const v = +$("mz").value; monitor.position.z = v; $("mzO").textContent = (v > 0 ? "+" : "") + (v / 10).toFixed(1) + " cm"; };
+$("mz").oninput();
+
+new ResizeObserver(() => { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); aspect = w / h; setFov(); place(); }).observe(host);
+aspect = host.clientWidth / Math.max(1, host.clientHeight);
+setEye(); setMonitor(D.monitor); setAngle(0); setView("driver"); drawDash(11);
+let last = performance.now(), T = 11, autoT = 0, dashAt = 0, hidAt = 0, pct = 0;
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  if (auto) { autoT += dt; setAngle(Math.sin(autoT * .8) * 120); }
+  if (!still && now - dashAt > 60) { T += (now - Math.max(dashAt, now - 200)) / 1000; dashAt = now; drawDash(T); }
+  if (dirty && now - hidAt > 90) {
+    dirty = false; hidAt = now; pct = hidden(angle);
+    $("hid").textContent = pct < .05 ? "0%" : pct < 1 ? "不到 1%" : Math.round(pct) + "%";
+    $("where").textContent = `按驾驶位算：转 ${Math.round(Math.abs(angle))}°，眼睛高 ${cm($("up").value)}`;
+  }
+  if (orbit.enabled) orbit.update();
+  renderer.render(scene, cam);
+});
+window.rig = { setAngle, setView, setMonitor, hidden, eye, scene, cam, renderer, at(up, back, a) { $("up").value = up; $("back").value = back; setEye(); return hidden(a); } };
+</script>
+</body>
+</html>
