@@ -6,12 +6,16 @@
 // A board that has never sat still has no zero yet and reads 0 (no assist) until it does.
 // Registers from the LSM6DSV16X datasheet (DS13510): WHO_AM_I 0Fh = 70h, CTRL2 11h (gyro ODR / mode),
 // CTRL3 12h (BDU, IF_INC), CTRL6 15h (gyro full scale), OUTZ_L_G 26h. To check on the first board.
+// The V4 main board carries an LSM6DS3TR-C instead (DS11946, WHO_AM_I 6Ah), told apart by WHO_AM_I: the same
+// address and output registers, but full scale and data rate sit together in CTRL1_XL 10h / CTRL2_G 11h.
+// Both give 35 mdps/LSB at +-1000 dps and 0.244 mg/LSB at +-8 g.
 #include "car.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -36,6 +40,9 @@ static const char *TAG = "imu";
 #define ODR_G_960HZ 0x09        // high-performance mode (OP_MODE_G = 000)
 #define FS_G_1000DPS 0x03
 #define DPS_PER_LSB 0.035f      // at +-1000 dps
+#define DS3_WHO_AM_I_VAL 0x6A   // LSM6DS3TR-C
+#define DS3_CTRL2_G 0x78        // 833 Hz, +-1000 dps
+#define DS3_CTRL1_XL 0xAC       // 6.66 kHz, +-8 g
 #define WINDOW 200              // 1 s at 200 Hz
 #define STILL_PP 1.2f           // deg/s peak to peak over the window: steady enough to be standing still
 #define STILL_MAX_SHIFT 5.0f    // a still window this far from the known zero is a slow turn, not a zero
@@ -43,6 +50,7 @@ static const char *TAG = "imu";
 #define SAVE_GAP_US (60LL * 1000 * 1000)
 
 static i2c_master_dev_handle_t dev;
+static i2c_master_bus_handle_t bus;
 volatile bool imu_paused;  // bench: stop the I2C reads (console `imu 0`)
 
 static esp_err_t wr(uint8_t reg, uint8_t val)
@@ -187,6 +195,33 @@ void imu_capture(int ms)
     free(buf);
 }
 
+// Bench diagnostic for a board whose gyro doesn't answer: the levels the module sees on the two bus pins
+// (both idle high through the board's 4.7k), then every address that acknowledges.
+void imu_bus_check(void)
+{
+    printf("SDA IO%d reads %d, SCL IO%d reads %d (idle: both 1)\n", PIN_SDA, gpio_get_level(PIN_SDA), PIN_SCL,
+           gpio_get_level(PIN_SCL));
+    // With the module's own weak pull-ups on: a pin that now reads 1 isn't reaching the board (open joint);
+    // one that still reads 0 is held low on the board.
+    gpio_pullup_en(PIN_SDA);
+    gpio_pullup_en(PIN_SCL);
+    vTaskDelay(pdMS_TO_TICKS(5));
+    printf("with internal pull-ups: SDA %d, SCL %d\n", gpio_get_level(PIN_SDA), gpio_get_level(PIN_SCL));
+    gpio_pullup_dis(PIN_SDA);
+    gpio_pullup_dis(PIN_SCL);
+    if (!bus) {
+        printf("no I2C bus\n");
+        return;
+    }
+    int n = 0;
+    for (int a = 0x08; a < 0x78; a++)
+        if (i2c_master_probe(bus, a, 10) == ESP_OK) {
+            printf("answer at 0x%02X\n", a);
+            n++;
+        }
+    printf("%d device(s)\n", n);
+}
+
 void imu_init(void)
 {
     i2c_master_bus_config_t bc = {
@@ -196,26 +231,38 @@ void imu_init(void)
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
     };
-    i2c_master_bus_handle_t bus;
     if (i2c_new_master_bus(&bc, &bus) != ESP_OK)
         return;
-    if (i2c_master_probe(bus, ADDR, 20) != ESP_OK) {
-        ESP_LOGW(TAG, "no gyro at 0x%02X: driving without it", ADDR);
-        return;
+    // 0x6B is the same chip with SA0 high. On a hand-soldered board that means the SA0 pad (pin 1, tied to
+    // ground on the board) didn't take and the chip's own pull-up holds it high: it works all the same.
+    uint16_t addr = ADDR;
+    if (i2c_master_probe(bus, addr, 20) != ESP_OK) {
+        addr = ADDR | 1;
+        if (i2c_master_probe(bus, addr, 20) != ESP_OK) {
+            ESP_LOGW(TAG, "no gyro at 0x%02X: driving without it", ADDR);
+            return;
+        }
+        ESP_LOGW(TAG, "gyro answers at 0x%02X, not 0x%02X: its SA0 pin isn't soldered to ground", addr, ADDR);
     }
-    i2c_device_config_t dc = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = ADDR, .scl_speed_hz = 400000};
+    i2c_device_config_t dc = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addr, .scl_speed_hz = 400000};
     if (i2c_master_bus_add_device(bus, &dc, &dev) != ESP_OK)
         return;
     uint8_t id = 0;
-    if (rd(WHO_AM_I, &id, 1) != ESP_OK || id != WHO_AM_I_VAL) {
-        ESP_LOGW(TAG, "WHO_AM_I 0x%02X, expected 0x%02X: driving without the gyro", id, WHO_AM_I_VAL);
+    if (rd(WHO_AM_I, &id, 1) != ESP_OK || (id != WHO_AM_I_VAL && id != DS3_WHO_AM_I_VAL)) {
+        ESP_LOGW(TAG, "WHO_AM_I 0x%02X, expected 0x%02X or 0x%02X: driving without the gyro", id, WHO_AM_I_VAL,
+                 DS3_WHO_AM_I_VAL);
         return;
     }
-    wr(CTRL3, 0x44);  // BDU (don't mix halves of two samples), IF_INC (auto-increment)
-    wr(CTRL6, FS_G_1000DPS);
-    wr(CTRL2, ODR_G_960HZ);
-    wr(CTRL8, FS_XL_8G);
-    wr(CTRL1, ODR_XL_7680HZ);
+    wr(CTRL3, 0x44);  // BDU (don't mix halves of two samples), IF_INC (auto-increment): the same bits on both
+    if (id == DS3_WHO_AM_I_VAL) {
+        wr(CTRL2, DS3_CTRL2_G);
+        wr(CTRL1, DS3_CTRL1_XL);
+    } else {
+        wr(CTRL6, FS_G_1000DPS);
+        wr(CTRL2, ODR_G_960HZ);
+        wr(CTRL8, FS_XL_8G);
+        wr(CTRL1, ODR_XL_7680HZ);
+    }
     xTaskCreatePinnedToCore(imu_task, "imu", 3072, NULL, 8, NULL, 1);
-    ESP_LOGI(TAG, "LSM6DSV16X found");
+    ESP_LOGI(TAG, "%s found", id == DS3_WHO_AM_I_VAL ? "LSM6DS3TR-C" : "LSM6DSV16X");
 }

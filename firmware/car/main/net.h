@@ -18,3 +18,5 @@ bool net_wait_ip(int ms);      // after esp_wifi_connect(): got an address
 int net_last_reason(void);     // the last WiFi disconnect reason
 void net_rx_rebooted(void);  // elrs.c rebooted the receiver: it may open its hotspot by itself again
 void net_set_rx_uid(const uint8_t uid[6]);  // the receiver's UID as last read from it (reported to the server)
+bool net_mqtt_up(void);     // logged in to the server's broker right now
+bool net_has_login(void);   // the venue WiFi and the broker login are both set

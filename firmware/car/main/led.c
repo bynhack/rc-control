@@ -39,6 +39,47 @@ void led_task_start(void)
 {
     xTaskCreatePinnedToCore(led_task, "led", 2048, NULL, 2, NULL, 0);
 }
+#elif defined(CONFIG_CAR_BOARD_MAINBOARD_V4)
+// Status on the V4 main board's two LEDs (red D7 on GPIO7, green D9 on GPIO15, active high), the same
+// meanings as V1's colours:
+//   green solid       link up
+//   green slow blink  no link (0.5 s on / 0.5 s off)
+//   red fast blink    battery low: throttle off
+//   red + green flash USB power only, no battery (0.1 s every 1 s)
+#include "driver/gpio.h"
+
+static void led_task(void *arg)
+{
+    for (int t = 0;; t++) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        int r = 0, g = 0;
+        if (!g_car.battery)
+            r = g = (t % 10) == 0;
+        else if (g_car.low)
+            r = t & 1;
+        else if (car_link_ok())
+            g = 1;
+        else
+            g = (t / 5) & 1;
+        gpio_set_level(PIN_LED_R, r);
+        gpio_set_level(PIN_LED_G, g);
+    }
+}
+
+void led_init(void)
+{
+    const int pins[] = {PIN_LED_R, PIN_LED_G};
+    for (int i = 0; i < 2; i++) {
+        gpio_reset_pin(pins[i]);
+        gpio_set_direction(pins[i], GPIO_MODE_OUTPUT);
+        gpio_set_level(pins[i], 0);
+    }
+}
+
+void led_task_start(void)
+{
+    xTaskCreatePinnedToCore(led_task, "led", 2048, NULL, 2, NULL, 0);
+}
 #else
 // Status on the SuperMini's own WS2812 (GPIO48):
 //   green      link up

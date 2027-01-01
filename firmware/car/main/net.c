@@ -34,6 +34,7 @@
 #include "car.h"
 #include "elrs.h"
 #include "net.h"
+#include "ota.h"
 #include "settings.h"
 
 static const char *TAG = "net";
@@ -51,6 +52,16 @@ typedef struct {
 } netcfg_t;
 
 static netcfg_t s_cfg;
+
+// A WiFi the server sent ("wifi" command) is on trial until the car has reached the server through it: s_cfg
+// then holds it in RAM only, and the one that worked stays in NVS. No server within TRIAL_S: back to that one.
+// The new one is kept in NVS as "nssid"/"npass" meanwhile, so a car switched off halfway tries it once more.
+#define TRIAL_S 90
+static char s_new_ssid[33], s_new_pass[65];
+static volatile bool s_trial;
+static int64_t s_trial_until;
+static char s_trial_ack[16];  // the command to answer
+static bool s_trial_failed;   // went back: say so once the server is there again
 static char s_id[13];
 static EventGroupHandle_t s_ev;
 static esp_netif_t *s_netif;
@@ -93,6 +104,9 @@ static void load(void)
     n = sizeof s_cfg.server, nvs_get_str(h, "server", s_cfg.server, &n);
     n = sizeof s_cfg.user, nvs_get_str(h, "user", s_cfg.user, &n);
     n = sizeof s_cfg.key, nvs_get_str(h, "key", s_cfg.key, &n);
+    s_new_ssid[0] = s_new_pass[0] = 0;
+    n = sizeof s_new_ssid, nvs_get_str(h, "nssid", s_new_ssid, &n);
+    n = sizeof s_new_pass, nvs_get_str(h, "npass", s_new_pass, &n);
     n = 6;
     s_have_rx_uid = nvs_get_blob(h, "rxuid", s_rx_uid, &n) == ESP_OK && n == 6;
     nvs_close(h);
@@ -101,6 +115,8 @@ static void load(void)
 static void save(void)
 {
     nvs_handle_t h;
+    if (s_trial)  // s_cfg is the WiFi on trial: what is in NVS is the one that worked
+        return;
     if (nvs_open("net", NVS_READWRITE, &h) != ESP_OK)
         return;
     nvs_set_str(h, "ssid", s_cfg.ssid);
@@ -110,6 +126,32 @@ static void save(void)
     nvs_set_str(h, "key", s_cfg.key);
     nvs_commit(h);
     nvs_close(h);
+}
+
+// Keeps (or forgets) the WiFi on trial across a power cycle.
+static void pending_store(bool keep)
+{
+    nvs_handle_t h;
+    if (nvs_open("net", NVS_READWRITE, &h) != ESP_OK)
+        return;
+    if (keep) {
+        nvs_set_str(h, "nssid", s_new_ssid);
+        nvs_set_str(h, "npass", s_new_pass);
+    } else {
+        nvs_erase_key(h, "nssid");
+        nvs_erase_key(h, "npass");
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void trial_begin(void)
+{
+    strlcpy(s_cfg.ssid, s_new_ssid, sizeof s_cfg.ssid);
+    strlcpy(s_cfg.pass, s_new_pass, sizeof s_cfg.pass);
+    s_trial_until = esp_timer_get_time() + TRIAL_S * 1000000LL;
+    s_trial = true;
+    ESP_LOGW(TAG, "trying WiFi \"%s\" for %d s", s_cfg.ssid, TRIAL_S);
 }
 
 void net_rx_rebooted(void) { s_rx_linked = false; }
@@ -294,9 +336,16 @@ static const char *reset_reason(void)
 
 static void hello(void)
 {
-    char s[160];
-    snprintf(s, sizeof s, "{\"kind\":\"car\",\"fw\":\"%s\",\"reset\":\"%s\",\"idf\":\"%s\"}",
-             esp_app_get_description()->version, reset_reason(), esp_get_idf_version());
+    // "build" tells two builds of the same git version apart (the first half of the ELF's SHA-256, which the
+    // server also reads from an uploaded image): it is how the server sees that an update took.
+    const esp_app_desc_t *d = esp_app_get_description();
+    char s[300], build[17];
+    ota_build(build);
+    snprintf(s, sizeof s,
+             "{\"kind\":\"car\",\"fw\":\"%s\",\"hw\":\"%s\",\"build\":\"%s\",\"built\":\"%s %s\",\"ota\":1,\"wifi_cmd\":2,"
+             "\"up_s\":%lld,\"reset\":\"%s\",\"idf\":\"%s\"}",
+             d->version, ota_hw(), build, d->date, d->time, esp_timer_get_time() / 1000000, reset_reason(),
+             esp_get_idf_version());
     publish("hello", s);
 }
 
@@ -459,6 +508,121 @@ static void pair(const char *ack, cJSON *j)
     event(ack, ok, true, msg);
 }
 
+static void host_of(const char *in, char *host, int hostsz, int *port);
+static void mqtt_stop(void);
+static void mqtt_start(void);
+
+// "scan": the WiFi networks this car hears, strongest first, one line a name, on rc/dev/<id>/scan.
+// Takes 2-3 s; the car stays on its WiFi (the radio leaves the channel for about 100 ms at a time).
+static void wifi_scan(void)
+{
+    enum { MAX = 24, OUT = 15 };
+    cJSON *o = cJSON_CreateObject(), *aps = cJSON_AddArrayToObject(o, "aps");
+    cJSON_AddStringToObject(o, "cur", s_cfg.ssid);
+    wifi_ap_record_t *r = calloc(MAX, sizeof *r);
+    uint16_t n = MAX;
+    esp_err_t err = (s_trial || s_lent || !r) ? ESP_ERR_INVALID_STATE : esp_wifi_scan_start(NULL, true);
+    if (err == ESP_OK)
+        err = esp_wifi_scan_get_ap_records(&n, r);  // strongest first
+    if (err != ESP_OK) {
+        cJSON_AddStringToObject(o, "error", esp_err_to_name(err));
+        n = 0;
+    }
+    int out = 0;
+    for (int i = 0; i < n && out < OUT; i++) {
+        const char *ssid = (const char *)r[i].ssid;
+        bool seen = !ssid[0];  // a hidden network has no name to offer
+        for (int k = 0; k < i && !seen; k++)
+            seen = !strcmp(ssid, (const char *)r[k].ssid);  // one line a name: its strongest access point
+        if (seen)
+            continue;
+        cJSON *a = cJSON_CreateObject();
+        cJSON_AddStringToObject(a, "ssid", ssid);
+        cJSON_AddNumberToObject(a, "rssi", r[i].rssi);
+        cJSON_AddNumberToObject(a, "lock", r[i].authmode != WIFI_AUTH_OPEN);
+        cJSON_AddItemToArray(aps, a);
+        out++;
+    }
+    free(r);
+    char *s = cJSON_PrintUnformatted(o);
+    publish("scan", s);
+    ESP_LOGI(TAG, "scan: %d networks", out);
+    cJSON_free(s);
+    cJSON_Delete(o);
+}
+
+// "wifi" {ssid, pass}: move to another WiFi, and come back to this one if the server isn't reachable there.
+static void wifi_cmd(const char *ack, cJSON *j)
+{
+    const char *ssid = cJSON_GetStringValue(cJSON_GetObjectItem(j, "ssid"));
+    const char *pass = cJSON_GetStringValue(cJSON_GetObjectItem(j, "pass"));
+    if (!pass)
+        pass = "";
+    size_t pl = strlen(pass);
+    if (!ssid || !ssid[0] || strlen(ssid) > 32 || (pl && (pl < 8 || pl > 64))) {
+        event(ack, false, true, "WiFi 名称或密码的长度不对");
+        return;
+    }
+    if (s_trial) {
+        event(ack, false, true, "上一次换 WiFi 还在进行");
+        return;
+    }
+    if (!strcmp(ssid, s_cfg.ssid) && !strcmp(pass, s_cfg.pass)) {
+        event(ack, true, true, "已经连着这个 WiFi");
+        return;
+    }
+    strlcpy(s_new_ssid, ssid, sizeof s_new_ssid);
+    strlcpy(s_new_pass, pass, sizeof s_new_pass);
+    strlcpy(s_trial_ack, ack, sizeof s_trial_ack);
+    pending_store(true);
+    char m[160];
+    snprintf(m, sizeof m, "正在换到 %s，连不上会回到 %s", s_new_ssid, s_cfg.ssid);
+    event(ack, true, false, m);
+    vTaskDelay(pdMS_TO_TICKS(700));  // let that out before the WiFi goes
+    s_trial_failed = false;
+    trial_begin();
+    esp_wifi_disconnect();  // the disconnect brings venue_connect() in 3 s, with the new WiFi
+}
+
+// Once a second while a WiFi is on trial: keep it when the server answers, give it up when the time is over.
+static void trial_tick(void)
+{
+    bool up = xEventGroupGetBits(s_ev) & MQTT_UP;
+    char m[160];
+    if (s_trial_failed && up && !s_trial) {
+        s_trial_failed = false;
+        snprintf(m, sizeof m, "连不上新 WiFi，已回到 %s", s_cfg.ssid);
+        if (s_trial_ack[0])
+            event(s_trial_ack, false, true, m);
+        return;
+    }
+    if (!s_trial)
+        return;
+    if (up) {
+        s_trial = false;
+        s_new_ssid[0] = s_new_pass[0] = 0;
+        save();  // the new WiFi, and the server's address if it moved
+        pending_store(false);
+        ESP_LOGW(TAG, "WiFi \"%s\" kept", s_cfg.ssid);
+        snprintf(m, sizeof m, "已换到 %s", s_cfg.ssid);
+        if (s_trial_ack[0])
+            event(s_trial_ack, true, true, m);
+    } else if (esp_timer_get_time() > s_trial_until) {
+        s_trial = false;
+        pending_store(false);
+        char tried[33];
+        strlcpy(tried, s_cfg.ssid, sizeof tried);
+        load();  // the WiFi and server that worked
+        ESP_LOGE(TAG, "no server over WiFi \"%s\" in %d s: back to \"%s\"", tried, TRIAL_S, s_cfg.ssid);
+        s_trial_failed = true;
+        mqtt_stop();  // its address may have been changed while looking for the server
+        esp_timer_stop(s_retry);
+        esp_wifi_disconnect();
+        esp_timer_start_once(s_retry, 500 * 1000);  // not connected: no disconnect event would bring it
+        mqtt_start();
+    }
+}
+
 static void cmd_task(void *arg)
 {
     for (;;) {
@@ -495,6 +659,15 @@ static void cmd_task(void *arg)
             esp_restart();
         } else if (!strcmp(cmd, "pair")) {
             pair(ack, j);
+        } else if (!strcmp(cmd, "scan")) {
+            wifi_scan();
+        } else if (!strcmp(cmd, "wifi")) {
+            wifi_cmd(ack, j);
+        } else if (!strcmp(cmd, "ota")) {
+            char host[40];
+            int port;
+            host_of(s_cfg.server, host, sizeof host, &port);
+            ota_run(ack, host, j, event);  // reboots if it worked
         } else
             event(ack, false, true, "不认识的指令");
         cJSON_Delete(j);
@@ -637,7 +810,7 @@ static void server_tick(void)
         }
         if (!s_mqtt_down_since)
             s_mqtt_down_since = now;
-        if (now - s_mqtt_down_since < 30000000 || now < s_next_find)
+        if (now - s_mqtt_down_since < (s_trial ? 10000000 : 30000000) || now < s_next_find)
             return;
         s_next_find = now + 30000000;
         char host[40], cur[40];
@@ -673,6 +846,7 @@ static void state_task(void *arg)
         if (car_link_ok())
             s_rx_linked = true;
         state();
+        trial_tick();
         if (++n % 3 == 0 && configured() && !s_lent && (xEventGroupGetBits(s_ev) & GOT_IP))
             server_tick();
     }
@@ -688,6 +862,8 @@ void net_start(void)
     s_ev = xEventGroupCreate();
     s_cmds = xQueueCreate(4, sizeof(char *));
     load();
+    if (s_new_ssid[0] && configured())  // switched off while trying a new WiFi: once more
+        trial_begin();
     xTaskCreatePinnedToCore(cmd_task, "net_cmd", 6144, NULL, 2, NULL, 0);
     uint8_t r[16];
     esp_fill_random(r, sizeof r);
@@ -702,6 +878,9 @@ void net_start(void)
         mqtt_start();
     ESP_LOGI(TAG, "venue WiFi \"%s\", server %s", s_cfg.ssid, s_cfg.server);
 }
+
+bool net_mqtt_up(void) { return s_ev && (xEventGroupGetBits(s_ev) & MQTT_UP); }
+bool net_has_login(void) { return configured() && login_set(); }
 
 void net_print_id(void) { printf("id %s car %s\n", s_id, esp_app_get_description()->version); }
 

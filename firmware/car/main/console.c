@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "elrs.h"
 #include "net.h"
+#include "ota.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,7 @@ static void help(void)
 #ifdef CAR_STOCK_STEER
            "steer [jog <-80..80> [ms] | cal | set <-100..100> | free]  (5-wire steering servo)\n"
 #endif
-           "diag (link and loop timing since the last diag) | raw <ms> (gyro + accel dump)\n"
+           "diag (link and loop timing since the last diag) | raw <ms> (gyro + accel dump) | i2c (bus pin levels + scan)\n"
            "id | net [ssid|pass|server|user|key <value> | save | clear]\n"
            "elrs scan | elrs get [/path] | elrs crsf | elrs uid <a,b,c,d,e,f>\n");
 }
@@ -103,6 +104,9 @@ static void run(char *line)
         extern volatile bool imu_paused;
         imu_paused = !v;
         printf("gyro reads %s (not saved)\n", v ? "on" : "paused");
+        save = false;
+    } else if (!strcmp(cmd, "i2c")) {
+        imu_bus_check();
         save = false;
     } else if (!strcmp(cmd, "wifi") && v >= 0) {
         net_radio(v);
@@ -190,6 +194,8 @@ static void run(char *line)
         esp_restart();
     else if (!strcmp(cmd, "elrs"))
         elrs_cmd(arg, strtok(NULL, " \t")), save = false;
+    else if (!strcmp(cmd, "ota"))
+        ota_print(), save = false;
     else if (!strcmp(cmd, "version"))
         printf("%s %s\n", esp_app_get_description()->project_name, esp_app_get_description()->version), save = false;
     else {

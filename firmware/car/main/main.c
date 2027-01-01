@@ -1,14 +1,15 @@
 // X2201 car main board (hardware/x2201-mainboard), ESP32-S3 SuperMini.
 // CRSF from the EP2 drives the servo and the DRV8874; the IR LED sends the car number to the lap arch; the
-// battery comes back to the wheel over CRSF. WiFi + MQTT to the venue server in net.c; OTA comes next
-// (docs/platform-plan.md, stage 3, 4).
+// battery comes back to the wheel over CRSF. WiFi + MQTT to the venue server in net.c, firmware updates from
+// it in ota.c (docs/platform-plan.md, stage 3, 4).
 #include "car.h"
 #include "settings.h"
 #include "net.h"
+#include "ota.h"
 
 #include "driver/gpio.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
-#include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -50,10 +51,5 @@ void app_main(void)
     const esp_app_desc_t *d = esp_app_get_description();
     ESP_LOGI(TAG, "%s %s, car %d, battery %.2f V", d->project_name, d->version, g_set.car_no, v);
 
-    // A new image boots "pending verify" after an OTA (rollback on, docs/platform-plan.md section 5). The checks
-    // that matter here: everything above came up and we've run 5 s without a reset.
-    vTaskDelay(pdMS_TO_TICKS(5000));
-    esp_ota_img_states_t st;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY)
-        esp_ota_mark_app_valid_cancel_rollback();
+    ota_confirm_task_start();  // an image that came over the air is kept once it has reached the server
 }

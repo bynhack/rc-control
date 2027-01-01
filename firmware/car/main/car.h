@@ -28,6 +28,28 @@
 #define PIN_IMU_INT 16
 #define PIN_STAT_LED 36  // on-board red LED D7 through R31 (1k), active high
 #define PIN_ESC 4        // external ESC throttle (setting esc_ext)
+#elif defined(CONFIG_CAR_BOARD_MAINBOARD_V4)
+// ---- pins (ESP32-S3-WROOM-1U-N16R8 on hardware/x2201-mainboard-v4, V4 main board) ----
+// GPIO35..37 belong to the module's PSRAM. The gyro's interrupt pins aren't connected.
+#define PIN_HOLD 43      // TX: high holds the buck's EN through D5, low lets the board turn off
+#define PIN_BTN 10       // power button through Q6, low while pressed (internal pull-up)
+#define PIN_CRSF_RX 2    // from the EP2's TX
+#define PIN_CRSF_TX 1    // to the EP2's RX
+#define PIN_SDA 5        // gyro, LSM6DS3TR-C at 0x6A
+#define PIN_SCL 6
+#define PIN_VBAT 9       // battery x 22 / 122, ADC1 channel 8
+#define PIN_VBAT_ADC_CH ADC_CHANNEL_8
+#define PIN_SERVO 8      // 3-wire servo, as V1
+// Forward is INA (IO14): with the board's M_FWD (IO13, INB) both boards built so far ran the stock motor plug
+// backwards (2026-12-25), so the two are swapped here. Same truth table as the DRV8874: 10 forward, 01 reverse,
+// 11 brake, 00 coast
+#define PIN_IN1 14       // SA8336E INA (net M_REV)
+#define PIN_IN2 13       // SA8336E INB (net M_FWD)
+#define PIN_VTX_EN 17    // high powers the VTX (Q3 -> Q2)
+#define PIN_IR 4         // the IR LED through Q4: high = lit
+#define PIN_LED_R 7      // red status LED D7, active high
+#define PIN_LED_G 15     // green status LED D9, active high
+#define PIN_ESC 16       // external ESC throttle (setting esc_ext): the VTX connector's UART pin the firmware doesn't use
 #else
 // ---- pins (ESP32-S3 SuperMini on hardware/x2201-mainboard, V1 main board) ----
 #define PIN_HOLD 43      // TX: high holds the buck's EN through D5, low lets the board turn off
@@ -126,6 +148,7 @@ uint8_t battery_percent(float v);  // charge estimate, also sent to the handset 
 void battery_task_start(void);
 void ir_init(void);
 void imu_init(void);
+void imu_bus_check(void);     // bench: bus pin levels and an address scan on the console
 void imu_capture(int ms);     // bench: raw gyro + accel dump on the console
 void led_init(void);
 void led_task_start(void);
