@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>赛车体验馆 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090c">
+<style>
+  @font-face { font-family: "RC Num"; font-style: italic; font-weight: 800; src: url(data:font/woff2;base64,/*NUM8*/) format("woff2"); }
+  @font-face { font-family: "RC Num"; font-style: italic; font-weight: 600; src: url(data:font/woff2;base64,/*NUM6*/) format("woff2"); }
+  :root { --ink: #f3efe8; --dim: #b3aca1; --panel: rgb(17 18 20 / .86); --line: rgb(255 255 255 / .13); --amber: #ffab52; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; background: #07090c; color: var(--ink); font: 15px/1.4 "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  #stage { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+  #load { position: absolute; inset: 0; display: grid; place-items: center; background: #07090c; color: var(--dim); padding: 24px; text-align: center; }
+  #tags { position: absolute; inset: 0; pointer-events: none; }
+  #tags b { display: block; font-weight: 600; } #tags span { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  /* controls: how to look (three), and where (the zones, or the cars). One row where there is room, two on an upright phone. */
+  footer { --gap: 12px; position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+    padding: 0 calc(var(--gap) + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(var(--gap) + env(safe-area-inset-left)); pointer-events: none; }
+  #hint { flex-basis: 100%; margin: 0; text-align: center; font-size: 13px; text-shadow: 0 1px 4px #000, 0 0 10px #000; transition: opacity .6s; }
+  #hint.off { opacity: 0; }
+  nav { pointer-events: auto; display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; min-height: 44px; padding: 0 15px; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+  nav button + button { border-left: 1px solid var(--line); }
+  @media (hover: hover) { button:hover { background: rgb(255 255 255 / .07); } }
+  button:active { background: rgb(255 255 255 / .16); }
+  button[aria-pressed="true"] { color: #1a1206; background: var(--amber); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+  #tags button { position: absolute; left: 0; top: 0; padding: 4px 8px; line-height: 1.35; text-align: center; pointer-events: auto; background: none; text-shadow: 0 1px 6px #000; }
+  #full { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #stick { position: absolute; left: calc(22px + env(safe-area-inset-left)); bottom: calc(var(--foot, 130px) + 14px); width: 124px; height: 124px; border-radius: 50%; background: rgb(17 18 20 / .5); border: 1px solid rgb(255 255 255 / .28); touch-action: none; }
+  #stick i { position: absolute; left: 35px; top: 35px; width: 54px; height: 54px; border-radius: 50%; background: rgb(243 239 232 / .86); box-shadow: 0 2px 10px rgb(0 0 0 / .5); }
+  #stick.on { background: rgb(17 18 20 / .66); }
+  @media (pointer: fine) { #stick, #full { display: none; } }
+  @media (max-width: 899px) { button { padding: 0 11px; font-size: 14px; } }
+  @media (max-width: 699px) and (orientation: portrait) {
+    footer { gap: 8px; } nav { flex: 1 0 100%; } nav button { flex: 1 1 0; padding: 0 2px; } #zones button { font-size: 13px; } #modes button { min-height: 48px; font-size: 15px; }
+    #tags button { font-size: 12px; } #tags span { display: none; }
+  }
+  @media (max-height: 480px) { /* a phone on its side */
+    footer { --gap: 8px; flex-wrap: nowrap; gap: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); } button { padding: 0 9px; font-size: 13px; }
+    #hint { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); } #tags button { font-size: 12px; } #tags span { display: none; } #stick { width: 112px; height: 112px; } #stick i { left: 29px; top: 29px; }
+  }
+  @media (max-height: 480px) and (max-width: 699px) { button { padding: 0 6px; font-size: 12px; } }
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="tags"></div>
+  <button id="full" hidden>全屏</button>
+  <div id="stick" hidden role="application" aria-label="走动摇杆"><i></i></div>
+  <footer>
+    <p id="hint" role="status"></p>
+    <nav id="zones" aria-label="区域"><button data-go="all">全景</button><button data-go="mod">改造区</button><button data-go="race">竞速区</button><button data-go="sale">销售区</button><button data-go="drift">漂移区</button><button data-go="arena">大沙盘</button></nav>
+    <nav id="rides" aria-label="坐哪辆车" hidden><button data-ride="0">竞速区</button><button data-ride="1">漂移区</button><button data-ride="2">沙盘外圈</button><button data-ride="3">沙盘内圈</button></nav>
+    <nav id="modes" aria-label="怎么看"><button data-mode="look">俯瞰</button><button data-mode="walk">走进店里</button><button data-mode="ride">坐进车里</button></nav>
+  </footer>
+  <div id="load">正在打开店铺</div>
+</main>
+<script type="text/plain" id="DATA">/*DATA*/</script>
+<script type="module">/*SHOW*/</script>
+</body>
+</html>

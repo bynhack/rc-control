@@ -1,0 +1,8 @@
+build/
+__pycache__/
+*.blend1
+assets/
+tex/ph_*
+tex/scan*
+# 274 MB, over GitHub's 100 MB limit: rebuild it with build.py (see README.md)
+venue.blend
