@@ -2,9 +2,9 @@
 
 **English** | [繁體中文](../zh-TW/lap-arch.md) | [简体中文](../zh-CN/lap-arch.md)
 
-The arch over the finish line reads each car's IR transponder (see [Hardware](hardware.md#lap-timing-transponder)), works out every car's crossing time and lap time, and prints them on its USB serial. The first version uses off-the-shelf parts wired by hand, no PCB. Firmware: [`firmware/lap-arch`](../../firmware/lap-arch).
+The arch over the finish line reads each car's IR transponder (see [Hardware](hardware.md#lap-timing-transponder)), works out every car's crossing time and lap time, sends the crossings to the venue server over WiFi, and prints them on its USB serial. The first version uses off-the-shelf parts wired by hand, no PCB. Firmware: [`firmware/lap-arch`](../../firmware/lap-arch).
 
-> Status: the firmware builds (ESP32-S3), and the decoder and lap logic pass simulated tests on the host. The arch hasn't been built or tried with a real car yet.
+> Status: running on the ESP32-S3-Zero; real car transponders are read reliably over USB. Sending over WiFi is new (2026-12-16) and has passed a simulated test against the server, not yet a run with real cars.
 
 ## How it works
 
@@ -208,6 +208,15 @@ make -C firmware/lap-arch/test
 
 The tests use a receiver model for 1–6 receivers wired-AND, noise, two cars in view at once, and 4 cars running 30 laps.
 
+### WiFi
+
+The arch sends its crossings to the [venue server](../../server/README.md) over WiFi (MQTT), so it only needs a USB charger for power. Set it up once over USB: open the server's `/provision` page, connect the arch, enter the venue WiFi (2.4 GHz). It then shows under 驾驶台和拱门 in the fleet pages, where its track is chosen.
+
+- Each crossing is kept in memory (up to 256) until the server has confirmed it, so a WiFi drop or a server restart loses none. Repeats are dropped by `boot_id` + `seq`. If the arch itself loses power, unsent crossings are lost.
+- Lap times come from the arch's clock, so a late crossing gives the same lap time.
+- The LED blinks faint red every 3 s when a WiFi is set but the server isn't reached, faint blue when all is well.
+- USB still prints everything below. Don't also give the server the same arch with `-arch id=track:port`: every crossing would count twice.
+
 ### Output
 
 USB serial, one JSON object per line:
@@ -235,6 +244,7 @@ Type a line on the serial port:
 | `raw` | print every frame on/off (`{"ev":"frame",...}`), for checking each receiver's view |
 | `stats` | frames decoded per input, and how many were rejected and why |
 | `sim 3` | send car 3's frames from the fake car on GPIO10 (`sim 0` stops) |
+| `id` / `net` | the board's id; WiFi and server status and settings (used by the `/provision` page) |
 
 ## Decoding
 

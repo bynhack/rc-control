@@ -3,9 +3,11 @@
 //   blue, at boot          the firmware is running
 //   green flash            a frame was decoded
 //   yellow flash           the receivers' line moved, but no frame came of it
-//   faint blue blink, 3 s  idle heartbeat
+//   faint blue blink, 3 s  idle heartbeat: on the server, or no WiFi set (USB only)
+//   faint red blink, 3 s   a WiFi is set but the server is not reached
 
 #include "led.h"
+#include "net.h"
 
 #include "driver/rmt_tx.h"
 #include "esp_timer.h"
@@ -42,7 +44,10 @@ static void led_task(void *arg)
 			set(BRIGHT, BRIGHT * 3 / 4, 0);  // edges with no frame for 0.3 s
 		} else if (now - shown > 3000000) {
 			shown = now;
-			set(0, 0, BRIGHT / 8);
+			if (net_wanted() && !net_online())
+				set(BRIGHT / 8, 0, 0);
+			else
+				set(0, 0, BRIGHT / 8);
 		} else if (now - shown > 40000) {
 			set(0, 0, 0);
 		}
