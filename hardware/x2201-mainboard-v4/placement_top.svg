@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="950" font-family="sans-serif">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="20" y="24" font-size="16">正面（蓝 = 嘉立创贴，橙 = 你自己焊）　↑ 车头　左边 ← → 右边</text>
+<rect x="20" y="40" width="880" height="880" rx="44" fill="#e9f3e6" stroke="#333" stroke-width="2"/>
+<circle cx="510.2" cy="693.6" r="52.8" fill="#fff3c4" stroke="#c9a400" stroke-dasharray="4 3"/>
+<circle cx="510.2" cy="693.6" r="26.4" fill="#fff" stroke="#333"/>
+<text x="510.2" y="696.6" font-size="9" text-anchor="middle">M2</text>
+<circle cx="651.6" cy="209.0" r="46.2" fill="#fff3c4" stroke="#c9a400" stroke-dasharray="4 3"/>
+<circle cx="651.6" cy="209.0" r="39.6" fill="#fff" stroke="#333"/>
+<text x="651.6" y="212.0" font-size="9" text-anchor="middle">定位柱</text>
+<rect x="701.5" y="285.6" width="45.1" height="76.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="724.0" y="327.0" font-size="9" font-weight="bold" text-anchor="middle">C1</text>
+<rect x="789.0" y="260.1" width="103.2" height="52.6" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="840.6" y="289.4" font-size="9" font-weight="bold" text-anchor="middle">C10</text>
+<rect x="249.8" y="347.9" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="270.8" y="362.0" font-size="9" font-weight="bold" text-anchor="middle">C11</text>
+<rect x="795.2" y="769.2" width="22.2" height="42.0" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="806.3" y="793.2" font-size="9" font-weight="bold" text-anchor="middle">C12</text>
+<rect x="795.2" y="720.8" width="22.2" height="42.0" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="806.3" y="744.8" font-size="9" font-weight="bold" text-anchor="middle">C13</text>
+<rect x="534.0" y="282.1" width="52.6" height="103.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="560.3" y="336.7" font-size="9" font-weight="bold" text-anchor="middle">C15</text>
+<rect x="511.8" y="368.8" width="22.2" height="42.0" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="522.9" y="392.8" font-size="9" font-weight="bold" text-anchor="middle">C16</text>
+<rect x="744.8" y="246.7" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="765.8" y="260.8" font-size="9" font-weight="bold" text-anchor="middle">C2</text>
+<rect x="516.0" y="604.2" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="537.0" y="618.3" font-size="9" font-weight="bold" text-anchor="middle">C20</text>
+<rect x="467.6" y="580.0" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="488.6" y="594.1" font-size="9" font-weight="bold" text-anchor="middle">C23</text>
+<rect x="461.0" y="235.7" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="482.0" y="249.8" font-size="9" font-weight="bold" text-anchor="middle">C24</text>
+<rect x="467.6" y="511.8" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="488.6" y="525.9" font-size="9" font-weight="bold" text-anchor="middle">C25</text>
+<rect x="474.4" y="534.5" width="76.8" height="45.1" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="512.8" y="560.0" font-size="9" font-weight="bold" text-anchor="middle">C26</text>
+<rect x="747.0" y="303.9" width="22.2" height="42.0" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="758.1" y="327.9" font-size="9" font-weight="bold" text-anchor="middle">C27</text>
+<rect x="694.4" y="816.0" width="76.8" height="45.1" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="732.8" y="841.6" font-size="9" font-weight="bold" text-anchor="middle">C29</text>
+<rect x="705.4" y="408.0" width="76.8" height="45.1" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="743.8" y="433.5" font-size="9" font-weight="bold" text-anchor="middle">C3</text>
+<rect x="773.4" y="827.5" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="794.4" y="841.6" font-size="9" font-weight="bold" text-anchor="middle">C30</text>
+<rect x="181.6" y="246.7" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="202.6" y="260.8" font-size="9" font-weight="bold" text-anchor="middle">C32</text>
+<rect x="705.4" y="454.1" width="76.8" height="45.1" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="743.8" y="479.7" font-size="9" font-weight="bold" text-anchor="middle">C4</text>
+<rect x="593.0" y="362.2" width="42.0" height="22.2" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="614.0" y="376.3" font-size="9" font-weight="bold" text-anchor="middle">C5</text>
+<rect x="704.1" y="362.9" width="76.8" height="45.1" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="742.5" y="388.4" font-size="9" font-weight="bold" text-anchor="middle">C7</text>
+<rect x="785.0" y="450.2" width="22.2" height="42.0" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="796.2" y="474.2" font-size="9" font-weight="bold" text-anchor="middle">C8</text>
+<rect x="561.3" y="616.5" width="105.4" height="52.6" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="614.0" y="645.8" font-size="9" font-weight="bold" text-anchor="middle">D1</text>
+<rect x="561.3" y="563.7" width="105.4" height="52.6" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="614.0" y="593.0" font-size="9" font-weight="bold" text-anchor="middle">D2</text>
+<rect x="674.6" y="561.5" width="72.4" height="43.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="710.8" y="586.4" font-size="9" font-weight="bold" text-anchor="middle">D4</text>
+<rect x="169.7" y="405.3" width="105.4" height="52.6" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="222.4" y="434.6" font-size="9" font-weight="bold" text-anchor="middle">D5</text>
+<rect x="483.2" y="789.0" width="108.5" height="99.2" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="537.4" y="834.6" font-size="12" font-weight="bold" text-anchor="middle">D6</text>
+<text x="537.4" y="849.6" font-size="10" text-anchor="middle">计圈红外灯</text>
+<rect x="817.4" y="713.3" width="75.9" height="43.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="855.3" y="738.2" font-size="9" font-weight="bold" text-anchor="middle">D7</text>
+<rect x="674.6" y="605.5" width="72.4" height="43.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="710.8" y="630.4" font-size="9" font-weight="bold" text-anchor="middle">D8</text>
+<rect x="817.4" y="781.5" width="75.9" height="43.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="855.3" y="806.4" font-size="9" font-weight="bold" text-anchor="middle">D9</text>
+<rect x="584.9" y="509.1" width="102.3" height="51.7" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="636.0" y="538.0" font-size="9" font-weight="bold" text-anchor="middle">F1</text>
+<rect x="559.1" y="8.2" width="195.6" height="150.5" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="656.9" y="79.4" font-size="12" font-weight="bold" text-anchor="middle">J1</text>
+<text x="656.9" y="94.4" font-size="10" text-anchor="middle">Micro-USB C404969</text>
+<rect x="761.5" y="529.6" width="145.0" height="178.0" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="834.0" y="614.6" font-size="12" font-weight="bold" text-anchor="middle">J3</text>
+<text x="834.0" y="629.6" font-size="10" text-anchor="middle">图传 ZH1.5 4P 弯插</text>
+<rect x="13.5" y="83.0" width="145.0" height="112.0" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="86.0" y="135.0" font-size="12" font-weight="bold" text-anchor="middle">J4</text>
+<text x="86.0" y="150.0" font-size="10" text-anchor="middle">风扇 ZH1.5 2P 弯插</text>
+<rect x="13.5" y="254.6" width="145.0" height="112.0" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="86.0" y="306.6" font-size="12" font-weight="bold" text-anchor="middle">J6</text>
+<text x="86.0" y="321.6" font-size="10" text-anchor="middle">电源键 ZH1.5 2P 弯插</text>
+<rect x="405.1" y="44.3" width="153.8" height="191.2" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="482.0" y="135.9" font-size="12" font-weight="bold" text-anchor="middle">J7</text>
+<text x="482.0" y="150.9" font-size="10" text-anchor="middle">主电机 PH2.0 2P 弯插</text>
+<rect x="645.9" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="701.8" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="757.7" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="813.5" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="550.3" y="385.1" width="155.1" height="124.3" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="627.9" y="443.2" font-size="12" font-weight="bold" text-anchor="middle">L1</text>
+<text x="627.9" y="458.2" font-size="10" text-anchor="middle">电感 4.7µH FXL0530</text>
+<rect x="761.5" y="73.1" width="145.0" height="145.0" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="834.0" y="141.6" font-size="12" font-weight="bold" text-anchor="middle">P2</text>
+<text x="834.0" y="156.6" font-size="10" text-anchor="middle">舵机 ZH1.5 3P 弯插</text>
+<rect x="199.4" y="124.8" width="164.8" height="120.8" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="281.8" y="181.2" font-size="12" font-weight="bold" text-anchor="middle">Q1</text>
+<text x="281.8" y="196.2" font-size="10" text-anchor="middle">防反接 CJQ4406A</text>
+<rect x="806.0" y="322.8" width="86.9" height="76.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="849.4" y="357.2" font-size="12" font-weight="bold" text-anchor="middle">Q2</text>
+<text x="849.4" y="372.2" font-size="10" text-anchor="middle">图传开关 AO3401</text>
+<rect x="806.0" y="406.4" width="86.9" height="76.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="849.4" y="440.8" font-size="12" font-weight="bold" text-anchor="middle">Q3</text>
+<text x="849.4" y="455.8" font-size="10" text-anchor="middle">图传开关驱动 AO3400</text>
+<rect x="599.1" y="727.6" width="86.9" height="76.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="642.6" y="762.0" font-size="12" font-weight="bold" text-anchor="middle">Q4</text>
+<text x="642.6" y="777.0" font-size="10" text-anchor="middle">红外驱动 AO3400</text>
+<rect x="196.6" y="270.0" width="86.9" height="76.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="240.0" y="304.4" font-size="12" font-weight="bold" text-anchor="middle">Q6</text>
+<text x="240.0" y="319.4" font-size="10" text-anchor="middle">按键检测 AO3400</text>
+<rect x="283.7" y="273.8" width="22.7" height="42.9" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="295.0" y="298.2" font-size="9" font-weight="bold" text-anchor="middle">R1</text>
+<rect x="674.0" y="690.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="695.4" y="705.2" font-size="9" font-weight="bold" text-anchor="middle">R10</text>
+<rect x="200.9" y="371.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="222.4" y="386.2" font-size="9" font-weight="bold" text-anchor="middle">R14</text>
+<rect x="249.4" y="371.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="270.8" y="386.2" font-size="9" font-weight="bold" text-anchor="middle">R15</text>
+<rect x="467.1" y="604.0" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="488.6" y="618.3" font-size="9" font-weight="bold" text-anchor="middle">R16</text>
+<rect x="784.8" y="317.8" width="22.7" height="42.9" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="796.2" y="342.2" font-size="9" font-weight="bold" text-anchor="middle">R2</text>
+<rect x="228.4" y="246.5" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="249.9" y="260.8" font-size="9" font-weight="bold" text-anchor="middle">R28</text>
+<rect x="674.0" y="261.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="695.4" y="276.2" font-size="9" font-weight="bold" text-anchor="middle">R3</text>
+<rect x="515.5" y="511.6" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="537.0" y="525.9" font-size="9" font-weight="bold" text-anchor="middle">R30</text>
+<rect x="200.9" y="347.7" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="222.4" y="362.0" font-size="9" font-weight="bold" text-anchor="middle">R33</text>
+<rect x="515.5" y="579.8" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="537.0" y="594.1" font-size="9" font-weight="bold" text-anchor="middle">R34</text>
+<rect x="707.0" y="501.7" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="728.4" y="516.0" font-size="9" font-weight="bold" text-anchor="middle">R38</text>
+<rect x="707.0" y="525.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="728.4" y="540.2" font-size="9" font-weight="bold" text-anchor="middle">R39</text>
+<rect x="784.8" y="361.8" width="22.7" height="42.9" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="796.2" y="386.2" font-size="9" font-weight="bold" text-anchor="middle">R4</text>
+<rect x="835.7" y="756.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="857.1" y="771.2" font-size="9" font-weight="bold" text-anchor="middle">R40</text>
+<rect x="835.7" y="825.1" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="857.1" y="839.4" font-size="9" font-weight="bold" text-anchor="middle">R41</text>
+<rect x="558.5" y="248.0" width="67.1" height="34.1" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="592.0" y="268.1" font-size="9" font-weight="bold" text-anchor="middle">R5</text>
+<rect x="600.2" y="807.9" width="75.9" height="43.8" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="638.2" y="832.8" font-size="9" font-weight="bold" text-anchor="middle">R6</text>
+<rect x="784.8" y="405.8" width="22.7" height="42.9" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="796.2" y="430.2" font-size="9" font-weight="bold" text-anchor="middle">R7</text>
+<rect x="616.8" y="701.9" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="638.2" y="716.2" font-size="9" font-weight="bold" text-anchor="middle">R8</text>
+<rect x="674.0" y="667.8" width="42.9" height="22.7" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="695.4" y="682.1" font-size="9" font-weight="bold" text-anchor="middle">R9</text>
+<rect x="30.0" y="378.9" width="134.0" height="79.0" fill="#d8ecff" stroke="#445" stroke-width="1"/>
+<text x="97.0" y="414.4" font-size="12" font-weight="bold" text-anchor="middle">SW1</text>
+<text x="97.0" y="429.4" font-size="10" text-anchor="middle">BOOT 键</text>
+<rect x="25.4" y="469.3" width="431.0" height="445.3" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="240.9" y="688.0" font-size="12" font-weight="bold" text-anchor="middle">U1</text>
+<text x="240.9" y="703.0" font-size="10" text-anchor="middle">ESP32-S3-WROOM-1U-N16R8</text>
+<rect x="705.4" y="713.3" width="90.0" height="101.0" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="750.4" y="759.8" font-size="12" font-weight="bold" text-anchor="middle">U2</text>
+<text x="750.4" y="774.8" font-size="10" text-anchor="middle">陀螺仪 LSM6DS3TR-C</text>
+<rect x="457.9" y="435.0" width="92.2" height="76.8" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="504.0" y="469.4" font-size="12" font-weight="bold" text-anchor="middle">U3</text>
+<text x="504.0" y="484.4" font-size="10" text-anchor="middle">3.3V 稳压 AP2112K</text>
+<rect x="598.7" y="285.4" width="92.2" height="76.8" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="644.8" y="319.8" font-size="12" font-weight="bold" text-anchor="middle">U4</text>
+<text x="644.8" y="334.8" font-size="10" text-anchor="middle">5V 降压 LMR51430</text>
+<rect x="390.8" y="259.0" width="120.8" height="164.8" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="451.2" y="337.4" font-size="12" font-weight="bold" text-anchor="middle">U5</text>
+<text x="451.2" y="352.4" font-size="10" text-anchor="middle">主电机驱动 SA8336E</text>
+<rect x="298.4" y="48.2" width="81.2" height="71.5" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="339.0" y="80.0" font-size="12" font-weight="bold" text-anchor="middle">W1</text>
+<text x="339.0" y="95.0" font-size="10" text-anchor="middle">电池 +</text>
+<rect x="188.4" y="48.2" width="81.2" height="71.5" fill="#ffd9a8" stroke="#445" stroke-width="1"/>
+<text x="229.0" y="80.0" font-size="12" font-weight="bold" text-anchor="middle">W2</text>
+<text x="229.0" y="95.0" font-size="10" text-anchor="middle">电池 −</text>
+</svg>

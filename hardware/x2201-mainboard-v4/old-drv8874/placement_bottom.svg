@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="950" font-family="sans-serif">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="20" y="24" font-size="16">底面（只有两颗电容，自己焊；翻过来看，左右对调）　↑ 车头　右边 ← → 左边</text>
+<rect x="20" y="40" width="880" height="880" rx="44" fill="#e9f3e6" stroke="#333" stroke-width="2"/>
+<circle cx="409.8" cy="693.6" r="59.4" fill="#fff3c4" stroke="#c9a400" stroke-dasharray="4 3"/>
+<circle cx="409.8" cy="693.6" r="26.4" fill="#fff" stroke="#333"/>
+<text x="409.8" y="696.6" font-size="9" text-anchor="middle">M2</text>
+<circle cx="268.4" cy="209.0" r="59.4" fill="#fff3c4" stroke="#c9a400" stroke-dasharray="4 3"/>
+<circle cx="268.4" cy="209.0" r="39.6" fill="#fff" stroke="#333"/>
+<text x="268.4" y="212.0" font-size="9" text-anchor="middle">定位柱</text>
+<rect x="465.7" y="469.3" width="426.8" height="445.3" fill="none" stroke="#999" stroke-dasharray="6 4"/>
+<text x="469.7" y="910.6" font-size="10" fill="#888">（正面的模组在这一块上面）</text>
+<rect x="496.4" y="780.8" width="76.8" height="45.1" fill="#f4f4f4" stroke="#445" stroke-width="1"/>
+<text x="534.8" y="806.4" font-size="9" font-weight="bold" text-anchor="middle">C21</text>
+<rect x="496.4" y="831.5" width="76.8" height="45.1" fill="#f4f4f4" stroke="#445" stroke-width="1"/>
+<text x="534.8" y="857.0" font-size="9" font-weight="bold" text-anchor="middle">C22</text>
+<rect x="104.9" y="761.6" width="48.4" height="48.4" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="160.8" y="761.6" width="48.4" height="48.4" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="405.3" y="795.1" width="23.1" height="23.1" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="278.2" y="795.1" width="23.1" height="23.1" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="432.9" y="767.5" width="30.8" height="55.0" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="432.9" y="865.0" width="30.8" height="44.0" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="242.9" y="767.5" width="30.8" height="55.0" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="242.9" y="865.0" width="30.8" height="44.0" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="194.9" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="139.0" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="83.1" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="27.3" y="861.7" width="46.2" height="46.2" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="602.1" y="668.3" width="88.0" height="88.0" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="553.0" y="56.0" width="56.1" height="56.1" fill="#bbb" stroke="#445" stroke-width="1"/>
+<rect x="663.0" y="56.0" width="56.1" height="56.1" fill="#bbb" stroke="#445" stroke-width="1"/>
+</svg>

@@ -88,10 +88,6 @@
       },
       {
         "netclass": "LOGIC_PWR",
-        "pattern": "VLED"
-      },
-      {
-        "netclass": "LOGIC_PWR",
         "pattern": "IR_K"
       },
       {

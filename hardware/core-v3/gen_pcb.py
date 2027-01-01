@@ -162,8 +162,12 @@ if SIDES == 2:
         # the EP2's T and R holes double as the flashing port: each also reaches the module's own serial pin (IO44,
         # IO43) through a resistor, so nothing is bridged or cut to switch (README.md, "烧录")
         # the IR LED's legs: + the anode (5 V), K the cathode (IR_K)
-        for s_, x_, y_ in (("BOOT", 4.5, MOD_END + 0.7), ("EP2 - + T R", 7.0, H - 4.0), ("IR", 12.3, H - 4.0),
-                           ("+", 13.81, H - 4.0), ("K", 16.35, H - 4.0)):
+        # one letter over each hole (2026-12-07: the old line ran "T R" into "IR"): the EP2's - + T R, the IR LED's
+        # + and K; above each group its name, "EP2" and "IR"; "BOOT" above its button. Vias are kept off every label (NOVIA)
+        LABELS = [("BOOT", 4.5, MOD_END + 0.7), ("EP2", 7.46, H - 4.45), ("IR", 15.08, H - 4.45), ("-", 3.65, H - 3.4),
+                  ("+", 6.19, H - 3.4), ("T", 8.73, H - 3.4), ("R", 11.27, H - 3.4), ("+", 13.81, H - 3.4),
+                  ("K", 16.35, H - 3.4)]
+        for s_, x_, y_ in LABELS:
             text(s_, x_, y_, 0.8)   # 0.8: KiCad's (and JLC's) smallest text height
     elif not USB:
         # TOP: only the module and, below it, the IR LED and the status LED
@@ -183,46 +187,53 @@ if SIDES == 2:
     if FLASH:
         # Built by hand (the user, 2026-12-05): the top on a hot plate, the bottom with an iron. So every part whose
         # pads are underneath it is on the TOP (the module, the gyro, the RGB LED, the buttons), and the bottom has
-        # only leaded parts and 0603 / 0805 chips. No OR-ing diodes: the pins' 5 V is the only supply
-        R06, C06 = "R_0603_1608Metric", "C_0603_1608Metric"
+        # only leaded parts and 0805 chips (0805 the smallest, the user 2026-12-07). No OR-ing diodes: the pins' 5 V is the only supply
+        R06, C06 = "R_0805_2012Metric", "C_0805_2012Metric"
         place("Package_LGA", "LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y", "U2", "LSM6DSV16X", 10.0, ROW_Y, 0)
-        # the gyro's two caps behind it, each beside its supply pin's via (VDDIO 5, VDD 8): placed for the routing
-        c("C12", 9.85, 21.1, 0, C06, B)
-        c("C13", 12.6, 20.35, 90, C06, B)
-        r("R9", 15.0, MOD_END + 2.7, 0, R06, B)        # the I2C pull-ups
-        r("R10", 15.0, MOD_END + 4.3, 0, R06, B)
-        c("C27", 14.7, MOD_END + 1.1, 0, C06, B)       # the RGB LED's cap, by its supply's via
-        # the LED is fed from 5 V through this diode, about 4.3 V: its data input then takes the module's 3.3 V as
-        # high (0.7 x its supply). The user, 2026-12-05: keep the place, fit the diode
-        # (moved up beside the 5 V input caps for the routing: under the module's bottom edge the bottom row's vias go)
-        place("Diode_SMD", "D_SOD-323", "D8", "1N4148WS", 12.0, 2.9, 90, side=B)
-        r("R32", 5.0, MOD_END + 2.7, 0, R06, B)        # the EP2's holes to the flashing pins
-        r("R33", 5.0, MOD_END + 4.3, 0, R06, B)
-        # 3V3 (moved for the routing, 2026-12-05): the regulator turned round, its output (5) towards the pins' 3V3
-        # (J2, the third from the top) and the module's 3V3 pin (3) beside it; the input caps on its right, the 5 V
-        # coming along the top edge from the pins' first 5 V. Under the regulator, down the left: the module's 100 nF,
-        # the regulator's 1 uF, the 22 uF, then the battery divider
-        place("Package_TO_SOT_SMD", "SOT-23-5", "U3", "AP2112K-3.3", 5.2, 2.8, 180, side=B)
-        c("C25", 8.9, 1.8, 0, C06, B)                   # 1 uF on its input
-        c("C28", 8.9, 3.5, 0, C06, B)                   # 10 uF on the 5 V coming in: the EP2 draws from it too
-        c("C22", 5.3, 5.4, 0, C06, B)                   # the module's 100 nF
-        c("C26", 5.3, 7.0, 0, C06, B)                   # the regulator's 1 uF
-        c("C21", 5.5, 8.85, 0, "C_0805_2012Metric", B)  # 22 uF
-        r("R30", 15.2, 2.2, 0, R06, B)                  # EN's pull-up and delay, by the EN pin (pin 45, at x 17.0, y 1.8)
-        c("C23", 15.2, 3.8, 0, C06, B)
-        # the battery's divider and its filter
-        r("R14", 5.5, 10.7, 0, R06, B)
-        r("R15", 5.5, 12.3, 0, R06, B)
-        c("C24", 5.5, 13.9, 0, C06, B)
-        # the IR LED's driver, its pull-down and the LED's resistor
-        place("Package_TO_SOT_SMD", "SOT-23", "Q4", "AO3400", 14.5, 9.5, 0, side=B)
-        r("R8", 14.5, 12.2, 0, R06, B)
-        r("R6", 14.3, 14.0, 0, "R_0805_2012Metric", side=B)   # beside its FET (moved for the routing)
-        # values, for the BOM (V2's, where the circuit is the same). R32 / R33 are the flashing resistors
-        VALUES = {"C21": "22uF", "C28": "10uF", "C22": "100nF", "C23": "1uF", "C24": "100nF", "C25": "1uF", "C26": "1uF",
-                  "C12": "100nF", "C13": "100nF", "C27": "100nF", "R30": "10k", "R14": "100k", "R15": "22k",
-                  "R8": "100k", "R6": "33", "R9": "4.7k", "R10": "4.7k", "R32": "1k", "R33": "1k",
-                  "SW2": "KXT331LHS", "D7": "WS2812B-2020"}
+        # THE BOTTOM (redone from nothing, 2026-12-07; the user: use the whole bottom, by function, laid out for the
+        # iron). Every 0805 stands the same way (rot 90: its pads above each other), in columns 2.4 apart (0.95 between
+        # pads) so that a track runs between columns; each group beside what it serves. (ref, footprint, x, y, rot,
+        # value, nets): for a two-pad part the nets go top pad first
+        BOT = [
+            # 3V3: the regulator under the module's top-left corner, 5 V coming along the top edge from the pins'
+            # first; its input cap (10 uF) on its right, on the same 5 V rail. Its output straight down to the module's
+            # 3V3 pin's via (P3) and on to the two caps on 3V3: the 100 nF under the via, the 22 uF beside it
+            # (2026-12-07, the user: C25 and C26, the two 1 uF, dropped)
+            ("U3", "SOT-23-5", 4.95, 2.85, 270, "AP2112K-3.3", None),
+            ("C28", C06, 7.75, 2.6, 90, "10uF", ("5V", "GND")),
+            ("C22", C06, 3.95, 7.0, 90, "100nF", ("3V3", "GND")),
+            ("C21", C06, 6.25, 7.0, 90, "22uF", ("3V3", "GND")),
+            # EN: the 1 uF and the 10k up by the module's EN pin (45, the top right corner) and the pins' EN
+            ("C23", C06, 13.6, 2.6, 90, "1uF", ("EN", "GND")),
+            ("R30", R06, 16.0, 2.6, 90, "10k", ("EN", "3V3")),
+            # the battery's divider by IO8 (12)
+            ("R14", R06, 3.95, 11.6, 90, "100k", ("VBAT_ADC", "VBAT")),
+            ("R15", R06, 6.25, 11.6, 90, "22k", ("VBAT_ADC", "GND")),
+            ("C24", C06, 8.55, 11.6, 90, "100nF", ("VBAT_ADC", "GND")),
+            # the I2C pull-ups below the module's SDA / SCL; the flashing resistors by the EP2's holes
+            ("R9", R06, 3.95, 15.9, 90, "4.7k", ("SCL", "3V3")),
+            ("R10", R06, 6.35, 15.9, 90, "4.7k", ("SDA", "3V3")),
+            ("R32", R06, 3.95, 20.1, 90, "1k", ("RXD0", "CRSF_RX")),
+            ("R33", R06, 6.35, 20.1, 90, "1k", ("TXD0", "CRSF_TX")),
+            # the gyro's two caps under it: VDDIO (5) and VDD (8, with CS 12), each 3V3 pad beside its pin's via
+            ("C12", C06, 9.4, 18.2, 90, "100nF", ("GND", "3V3")),
+            ("C13", C06, 11.5, 18.2, 90, "100nF", ("GND", "3V3")),
+            # the IR LED's driver: the FET and its gate's pull-down by IO35 (31); the LED's resistor above its holes
+            ("Q4", "SOT-23", 13.5, 12.5, 90, "AO3400", None),
+            ("R8", R06, 16.27, 12.0, 90, "100k", ("GND", "IR")),
+            ("R6", R06, 15.5, 21.2, 0, "33", ("IR_D", "IR_K")),
+            # the RGB LED's cap under it, its 5 V end under the LED's supply pin
+            ("C27", C06, 15.5, 18.45, 0, "100nF", ("GND", "5V")),
+        ]
+        LIBS = {"SOT-23-5": "Package_TO_SOT_SMD", "SOT-23": "Package_TO_SOT_SMD", "D_SOD-323": "Diode_SMD",
+                C06: "Capacitor_SMD", R06: "Resistor_SMD"}
+        BOT_NETS = {}
+        for ref_, fp_, x_, y_, rot_, val_, nets_ in BOT:
+            m_ = place(LIBS[fp_], fp_, ref_, val_, x_, y_, rot_, side=B)
+            if nets_:
+                ps_ = sorted(m_.Pads(), key=lambda p_: (p_.GetPosition().y, p_.GetPosition().x) if rot_ % 180 else (p_.GetPosition().x, p_.GetPosition().y))
+                BOT_NETS[ref_] = {ps_[0].GetNumber(): nets_[0], ps_[1].GetNumber(): nets_[1]}
+        VALUES = {"SW2": "KXT331LHS", "D7": "WS2812B-2020-V6"}
         for m_ in pcbgen.board.GetFootprints():
             if m_.GetReference() in VALUES:
                 m_.SetValue(VALUES[m_.GetReference()])
@@ -230,11 +241,11 @@ if SIDES == 2:
         pcbgen.LCSC.update({
             ("ESP32-S3-MINI-1U-N8", "ESP32-S3-MINI-1"): "C2980299",
             ("LSM6DSV16X", "LGA-14_3x2.5mm_P0.5mm_LayoutBorder3x4y"): "C5267406",
-            ("WS2812B-2020", "LED_WS2812B-2020_PLCC4_2.0x2.0mm"): "C965555",
+            ("WS2812B-2020-V6", "LED_WS2812B-2020_PLCC4_2.0x2.0mm"): "C52917434",   # the -V6, the user 2026-12-07 (was C965555)
             ("KXT331LHS", "SW_SPST_CK_KXT3"): "C221822",
-            ("4.7k", "R_0603_1608Metric"): "C23162",
-        })
-        pcbgen.LCSC[("1uF", "C_0603_1608Metric")] = "C15849"
+            ("AO3400", "SOT-23"): "C20628874",              # FOSAN, the user 2026-12-10 (was AOS C20917); same SOT-23
+            ("AP2112K-3.3", "SOT-23-5"): "C22365427",       # MSKSEMI AP2112K-3.3TRG1(MS), the user 2026-12-10 (was Diodes C51118); same pins
+        })   # the 0805 passives' numbers are all in pcbgen.LCSC (4.7k and 1 uF added there 2026-12-07)
         # ---- the nets (2026-12-05). The circuit is README.md's; where it says nothing, V2's (../core/gen_pcb.py) ----
         # The module, ESP32-S3-MINI-1 & MINI-1U datasheet v1.7, table 3-1 (checked 2026-12-05 against the PDF, not
         # from memory): GND 1, 2, 42, 43, 46-65; 3V3 3; IO0 4; IO1-IO11 5-15; IO12-IO21 16-25; IO26 26; IO47 27;
@@ -243,14 +254,12 @@ if SIDES == 2:
         # bottom, up the right, back along the top; 61 the 3 x 3 centre pads.
         GPIO_NET = {0: "BOOT", 1: "WHEEL_A", 2: "SERVO", 3: "AUX1", 4: "ESC_PWM", 5: "SER_RX", 6: "CRSF_RX",
                     7: "CRSF_TX", 8: "VBAT_ADC", 9: "ISENSE", 10: "ADC_SPARE", 11: "MOT_IN2", 12: "MOT_IN1",
-                    13: "MOT_FAULT", 14: "AUX2", 15: "WHEEL_B", 16: "IMU_INT", 17: "SDA", 18: "SCL", 19: "IO_G",
-                    20: "IO_H", 21: "SER_TX", 33: "IO_C", 34: "IO_D", 47: "IO_E", 48: "IO_F", 35: "IR",
-                    36: "RGB_DIN", 38: "LED", 39: "BTN", 40: "POS_RX", 41: "POS_TX", 42: "VTX_EN", 43: "PWR_HOLD",
+                    13: "MOT_FAULT", 14: "AUX2", 15: "WHEEL_B", 16: "IMU_INT", 17: "SDA", 18: "SCL", 19: "USB_DN",
+                    20: "USB_DP", 21: "SER_TX", 33: "IO_C", 34: "IO_D", 47: "IO_E", 48: "IO_F", 35: "IR",
+                    36: "RGB_DIN", 38: "LED", 39: "BTN", 40: "POS_RX", 41: "POS_TX", 42: "PWR_KILL", 43: "TXD0",
                     44: "RXD0"}   # not used: 26, 37, 45, 46 (README.md)
         PIN_GPIO = {4: 0, **{5 + k: 1 + k for k in range(11)}, **{16 + k: 12 + k for k in range(10)}, 26: 26, 27: 47,
                     28: 33, 29: 34, 30: 48, **{31 + k: 35 + k for k in range(8)}, 39: 43, 40: 44, 41: 45, 44: 46}
-        _c13 = sorted(pcbgen.board.FindFootprintByReference("C13").Pads(), key=lambda p_: p_.GetPosition().y)
-        C13_NETS = {_c13[0].GetNumber(): "3V3", _c13[1].GetNumber(): "GND"}
         NETLIST = {"U1": {"3": "3V3", "45": "EN", **{str(n): "GND" for n in (1, 2, 42, 43, *range(46, 66))},
                           **{str(p_): GPIO_NET[g_] for p_, g_ in PIN_GPIO.items() if g_ in GPIO_NET}}}
         # The two rows, from the antenna end. README.md's table says which side each signal leaves the module by;
@@ -262,16 +271,17 @@ if SIDES == 2:
         # the driver; its anode goes to any 5 V)
         LEFT = ["5V", "GND", "3V3", "BOOT", "WHEEL_A", "SERVO", "AUX1", "ESC_PWM", "SER_RX", "CRSF_RX", "CRSF_TX",
                 "VBAT", "ISENSE", "ADC_SPARE", "MOT_IN2", "MOT_IN1", "MOT_FAULT", "AUX2", "WHEEL_B"]
-        RIGHT = ["EN", "GND", "RXD0", "PWR_HOLD", "VTX_EN", "POS_TX", "POS_RX", "BTN", "LED", "IO_F", "IO_D", "IO_C",
-                 "IO_E", "SER_TX", "IO_H", "IO_G", "SCL", "SDA", "IR_K"]
+        # (2026-12-07, the user: IO42 VTX_EN is PWR_KILL, IO43 PWR_HOLD is TXD0, flashing only; IO19 / IO20 are the
+        # expansion board's USB, D- / D+. The pins did not move)
+        RIGHT = ["EN", "GND", "RXD0", "TXD0", "PWR_KILL", "POS_TX", "POS_RX", "BTN", "LED", "IO_F", "IO_D", "IO_C",
+                 "IO_E", "SER_TX", "USB_DP", "USB_DN", "SCL", "SDA", "IR_K"]
         assert len(LEFT) == NL and len(RIGHT) == NR
         NETLIST["J2"] = {str(NL - k): n for k, n in enumerate(LEFT)}    # pad 1 is at the far end (y 23.76)
         NETLIST["J3"] = {str(NR - k): n for k, n in enumerate(RIGHT)}
         NETLIST.update({
             # the regulator, AP2112K-3.3 (SOT-25: 1 VIN, 2 GND, 3 EN, 4 NC, 5 VOUT); EN tied to VIN, as V2
             "U3": {"1": "5V", "2": "GND", "3": "5V", "5": "3V3"},
-            "C25": {"1": "5V", "2": "GND"}, "C28": {"1": "5V", "2": "GND"},
-            "C21": {"1": "3V3", "2": "GND"}, "C22": {"1": "3V3", "2": "GND"}, "C26": {"1": "3V3", "2": "GND"},
+            "C28": {"1": "5V", "2": "GND"}, "C21": {"1": "3V3", "2": "GND"}, "C22": {"1": "3V3", "2": "GND"},
             # EN: 10k up, 1 uF down (Espressif's values, as V2)
             "R30": {"1": "3V3", "2": "EN"}, "C23": {"1": "GND", "2": "EN"},
             # the battery: 100k / 22k, 100 nF across the 22k (as V1, V2)
@@ -280,22 +290,24 @@ if SIDES == 2:
             # 5 VDDIO and 8 VDD 3V3, 6 and 7 ground, 9 INT2, 10, 11 open, 12 CS to 3V3 (I2C), 13 SCL, 14 SDA
             "U2": {"1": "GND", "2": "GND", "3": "GND", "4": "IMU_INT", "5": "3V3", "6": "GND", "7": "GND", "8": "3V3",
                    "12": "3V3", "13": "SCL", "14": "SDA"},
-            "C12": {"1": "3V3", "2": "GND"}, "C13": C13_NETS,
+            "C12": {"1": "3V3", "2": "GND"}, "C13": {"1": "3V3", "2": "GND"},
             "R9": {"1": "3V3", "2": "SCL"}, "R10": {"1": "3V3", "2": "SDA"},
             # the IR LED: IO35 drives Q4's gate (R8 holds it off in reset); Q4 pulls the cathode down through R6.
             # D6's holes: 1 the anode, on 5 V; 2 the cathode, IR_K, which is also on the pins
             "Q4": {"1": "IR", "2": "GND", "3": "IR_D"}, "R8": {"1": "IR", "2": "GND"},
             "R6": {"1": "IR_D", "2": "IR_K"}, "D6": {"1": "5V", "2": "IR_K"},
             # the RGB LED, WS2812B-2020 (1 DOUT, 2 GND, 3 DIN, 4 VDD, as the KiCad footprint and the Worldsemi
-            # sheet number them): fed from 5 V through D8 (1 cathode, 2 anode), 100 nF across it; DOUT open
-            "D7": {"2": "GND", "3": "RGB_DIN", "4": "VLED"}, "D8": {"1": "VLED", "2": "5V"}, "C27": {"1": "GND", "2": "VLED"},
+            # sheet number them). The -V6 (C52917434, the user 2026-12-07): VDD 3.3-5.3 V, VIH 0.55 VDD = 2.75 V at 5 V,
+            # so it runs on 5 V straight and takes the module's 3.3 V data: no diode. 100 nF across it; DOUT open
+            "D7": {"2": "GND", "3": "RGB_DIN", "4": "5V"}, "C27": {"1": "GND", "2": "5V"},
             "SW2": {"1": "BOOT", "2": "GND"},
             # the EP2's four holes, left to right -, +, T, R (the silkscreen). T is the EP2's TX: straight to the
             # receiver's RX (IO6) and through R32 to RXD0 (IO44). R is the EP2's RX: straight to IO7 and through
-            # R33 to TXD0 (IO43, PWR_HOLD). README.md, 烧录
+            # R33 to TXD0 (IO43). README.md, 烧录
             "J9": {"1": "GND", "2": "5V", "3": "CRSF_RX", "4": "CRSF_TX"},
-            "R32": {"1": "CRSF_RX", "2": "RXD0"}, "R33": {"1": "CRSF_TX", "2": "PWR_HOLD"},
+            "R32": {"1": "CRSF_RX", "2": "RXD0"}, "R33": {"1": "CRSF_TX", "2": "TXD0"},
         })
+        NETLIST.update(BOT_NETS)       # the two-pad parts: as BOT has them, by position
         for m_ in pcbgen.board.GetFootprints():
             for p_ in m_.Pads():
                 n_ = NETLIST.get(m_.GetReference(), {}).get(p_.GetNumber())
@@ -440,13 +452,20 @@ import math  # noqa: E402
 
 CLEAR = 0.155
 POUR_CLEAR = 0.26
-CLASSES = [("PWR", 0.4, CLEAR, ["5V"]), ("LOGIC_PWR", 0.25, CLEAR, ["3V3", "VLED", "IR_K", "IR_D", "VBAT"])]
+CLASSES = [("PWR", 0.4, CLEAR, ["5V"]), ("LOGIC_PWR", 0.25, CLEAR, ["3V3", "IR_K", "IR_D", "VBAT"])]
 PLANES = ("GND", "3V3", "5V")
-SPLIT = 20.85                      # In2: 3V3 above this y, 5 V below it
-PLANE_3V3 = [(0.3, 0.3), (W - 0.3, 0.3), (W - 0.3, SPLIT - 0.15), (0.3, SPLIT - 0.15)]
-PLANE_5V = [(0.3, SPLIT + 0.15), (W - 0.3, SPLIT + 0.15), (W - 0.3, H - 0.3), (0.3, H - 0.3)]
-SES = os.path.join(HERE, "core-v3.ses")
+# In2, split in two (2026-12-07): 5 V down the left edge under the pins (the pins' first 5 V is in it), along the end
+# (the EP2's + and the IR LED's anode) and up under the RGB LED (its supply); 3V3 over the rest
+SPLIT = 20.85
+X5 = 2.6                          # the 5 V strip's right edge, under the left pins
+BUMP = (12.9, 15.6)                # the 5 V region's corner under the RGB LED
+PLANE_5V = [(0.3, 0.3), (X5, 0.3), (X5, SPLIT + 0.15), (BUMP[0], SPLIT + 0.15), (BUMP[0], BUMP[1]), (W - 0.3, BUMP[1]),
+            (W - 0.3, H - 0.3), (0.3, H - 0.3)]
+PLANE_3V3 = [(X5 + 0.3, 0.3), (W - 0.3, 0.3), (W - 0.3, BUMP[1] - 0.3), (BUMP[0] - 0.3, BUMP[1] - 0.3),
+             (BUMP[0] - 0.3, SPLIT - 0.15), (X5 + 0.3, SPLIT - 0.15)]
+SES = os.path.join(HERE, os.environ.get("NAME", "core-v3") + ".ses")
 FR = os.path.join(os.path.dirname(HERE), "tools", "freerouting-1.9.0.jar")
+DSN0 = os.path.join(HERE, "route0.dsn")
 LAYER_KEY = {pcbnew.F_Cu: "F", pcbnew.B_Cu: "B", pcbnew.In2_Cu: "I"}
 KEY_LAYER = {"F": pcbnew.F_Cu, "B": pcbnew.B_Cu, "I": pcbnew.In2_Cu}
 mm = pcbgen.mm
@@ -482,7 +501,8 @@ class Copper:
         return math.hypot(px - x0 - t_ * dx, py - y0 - t_ * dy)
 
     def room(self, x, y):
-        return 0.75 < y < H - 0.75 and 0.75 < x < W - 0.75
+        return 0.75 < y < H - 0.75 and 0.75 < x < W - 0.75 and not any(
+            x0 - 0.25 < x < x1 + 0.25 and y0 - 0.25 < y < y1 + 0.25 for x0, y0, x1, y1 in NOVIA)
 
     def clear(self, x, y, r, top=None, own=None, net="GND"):
         """A round of copper, radius r, at x, y on the top / the bottom / every layer (a via, top None): True if it
@@ -516,12 +536,59 @@ def _inside(pts, x, y):
     return c_
 
 
+def in_5v(x, y, m=0.6):
+    """Within m of In2's 5 V region: no ground via there (it would cut the strip)."""
+    return any(_inside(PLANE_5V, x + dx, y + dy) for dx in (-m, 0, m) for dy in (-m, 0, m))
+
+
 def in_plane(net, x, y, m=0.5):
     pts = {"5V": PLANE_5V, "3V3": PLANE_3V3}.get(net)
     return pts is None or all(_inside(pts, x + dx, y + dy) for dx in (-m, 0, m) for dy in (-m, 0, m))
 
 
 LAID = set()
+NOVIA = [(0.0, 1.3, X5 + 0.1, H - 0.3)]    # In2's 5 V strip: no via in it; one at its edge narrows it to ~0.6 mm
+
+
+def label_boxes():
+    for d_ in pcbgen.board.Drawings():
+        if isinstance(d_, pcbnew.PCB_TEXT) and d_.GetLayer() == pcbnew.F_SilkS:
+            bb_ = d_.GetBoundingBox()            # its width; its height the letters' own (the box has a margin)
+            y_ = pcbnew.ToMM(d_.GetPosition().y)
+            NOVIA.append((pcbnew.ToMM(bb_.GetLeft()), y_ - 0.45, pcbnew.ToMM(bb_.GetRight()), y_ + 0.45))
+
+
+def body_boxes():
+    """No via of another net under a bottom part (the user, 2026-12-07): each one's body (its Fab outline) joins
+    NOVIA. Not U3: its ground via under it is its own (pin 2's)."""
+    for m_ in pcbgen.board.GetFootprints():
+        if not m_.IsFlipped() or m_.GetReference() in ("U3", "J2", "J3"):
+            continue
+        bbs_ = [g_.GetBoundingBox() for g_ in m_.GraphicalItems() if g_.GetLayer() == pcbnew.B_Fab]
+        if bbs_:
+            NOVIA.append((min(pcbnew.ToMM(q_.GetLeft()) for q_ in bbs_), min(pcbnew.ToMM(q_.GetTop()) for q_ in bbs_),
+                          max(pcbnew.ToMM(q_.GetRight()) for q_ in bbs_), max(pcbnew.ToMM(q_.GetBottom()) for q_ in bbs_)))
+
+
+def no_via_areas():
+    """Rule areas, vias only, so that Freerouting keeps its vias out of NOVIA too."""
+    for x0, y0, x1, y1 in NOVIA:
+        z = pcbnew.ZONE(pcbgen.board)
+        z.SetIsRuleArea(True)
+        z.SetDoNotAllowVias(True)
+        z.SetDoNotAllowTracks(False)
+        z.SetDoNotAllowZoneFills(False)
+        z.SetDoNotAllowPads(False)
+        z.SetDoNotAllowFootprints(False)
+        ls = pcbnew.LSET()
+        for l in pcbgen.copper():
+            ls.AddLayer(l)
+        z.SetLayerSet(ls)
+        o = z.Outline()
+        o.NewOutline()
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            o.Append(mm(x), mm(y))
+        pcbgen.board.Add(z)
 
 
 def lay(r_):
@@ -613,30 +680,22 @@ def rules():
     pcbgen.board.SynchronizeNetsAndNetClasses(True)
 
 
-FIXED = set()
 
 
-def freeroute(passes=100):
+def freeroute(passes):
     """The signals, by Freerouting (V2's way): the hand-laid copper and the planes' vias protected; In1 and In2 are
-    power layers in the DSN, so it routes on F and B only."""
+    power layers in the DSN, so it routes on F and B only. Every try starts from the same board (DSN0)."""
     dsn = os.path.join(HERE, "route.dsn")
-    pcbnew.ExportSpecctraDSN(pcbgen.board, dsn)
-    t = open(dsn).read()
-    for l_ in ("In1.Cu", "In2.Cu"):
-        old = "(layer %s\n      (type signal)" % l_
-        assert old in t, l_
-        t = t.replace(old, "(layer %s\n      (type power)" % l_)
-    lines = t.split("\n")
-    mine = [k for k, ln in enumerate(lines) if "(type route)" in ln]
-    if not FIXED:
-        FIXED.update(lines[k].strip() for k in mine)
-    kept = 0
-    for k in mine:
-        if lines[k].strip() in FIXED:
-            lines[k] = lines[k].replace("(type route)", "(type protect)")
-            kept += 1
-    print(f"   to Freerouting: {kept} pieces protected, {len(mine) - kept} it may move")
-    open(dsn, "w").write("\n".join(lines))
+    if not os.path.exists(DSN0):
+        pcbnew.ExportSpecctraDSN(pcbgen.board, DSN0)
+        t = open(DSN0).read()
+        for l_ in ("In1.Cu", "In2.Cu"):
+            old = "(layer %s\n      (type signal)" % l_
+            assert old in t, l_
+            t = t.replace(old, "(layer %s\n      (type power)" % l_)
+        t = t.replace("(type route)", "(type protect)")
+        open(DSN0, "w").write(t)
+    open(dsn, "w").write(open(DSN0).read())
     subprocess.run(["java", "-jar", FR, "-de", dsn, "-do", SES, "-mp", str(passes), "-mt", "1"], check=True,
                    cwd=os.path.dirname(FR), capture_output=True)
     os.remove(dsn)
@@ -699,8 +758,8 @@ def stitch():
     while y < H - 0.9:
         x = 1.0
         while x < W - 0.9:
-            if (cu.clear(x, y, 0.25) and all(math.hypot(x - v[1], y - v[2]) > 1.0 for v in cu.vias)
-                    and y < SPLIT - 0.6):          # none through In2's 5 V strip: it is narrow already
+            if (cu.room(x, y) and cu.clear(x, y, 0.25) and all(math.hypot(x - v[1], y - v[2]) > 2.0 for v in cu.vias)
+                    and not in_5v(x, y)):          # none through In2's 5 V: its strip is narrow
                 pcbgen.via(x, y, "GND")
                 cu.vias.append(("GND", x, y, 0.25))
                 n += 1
@@ -730,7 +789,7 @@ def islands():
             while y < y1 and not spot:
                 x = x0 + 0.3
                 while x < x1:
-                    if (cu.room(x, y) and y < SPLIT - 0.6
+                    if (cu.room(x, y) and not in_5v(x, y)
                             and all(poly.Contains(pcbgen.pt(x + dx, y + dy), i) for dx, dy in ((0.3, 0), (-0.3, 0), (0, 0.3), (0, -0.3)))
                             and cu.clear(x, y, 0.25)):
                         spot = (x, y)
@@ -774,52 +833,60 @@ def report():
 
 
 # ---- PRE: the copper laid by hand ------------------------------------------------------------------------------
+# ---- PRE: the copper laid by hand: the power and the parts' own short links (2026-12-07, redone with the bottom) ----
+CENTRE = [(x, y) for x in (8.35, 10.0, 11.65) for y in (6.13, 7.78, 9.43)]   # all nine: the bottom is clear under them
 PRE = [
-    # 5 V: from the pins' first (J2, top left) along the top edge to the regulator's input (1) and EN (3), its 1 uF
-    # (C25) and 10 uF (C28); on along the edge to D8, the RGB LED's diode
-    {"net": "5V", "w": 0.4, "runs": [("B", [(1.11, 0.9), (6.34, 0.9), (6.34, 1.85), (8.12, 1.8), (8.12, 3.5), (6.34, 3.75)])]},
-    {"net": "5V", "w": 0.3, "runs": [("B", [(8.12, 1.8), (8.12, 1.0), (12.0, 1.0), (12.0, 1.85)])]},
-    # 3V3: the regulator's output (5) to the pins' 3V3 (J2, third from the top), whose hole carries it to the module's
-    # 3V3 pin (3) on the top, 2 mm, and down into In2; then down to the module's 100 nF (C22), the regulator's 1 uF
-    # (C26) and the 22 uF (C21)
-    {"net": "3V3", "w": 0.4, "runs": [("B", [(4.06, 1.85), (3.0, 1.85), (3.0, 4.5), (4.52, 4.5), (4.52, 8.85)]),
-                                      ("B", [(1.11, 3.44), (3.0, 3.44)]),
-                                      ("F", [(3.0, 3.53), (1.11, 3.44)])]},
-    # EN (45) straight out to the pins' EN (J3, top right); under it the 10k up (R30) and the 1 uF down (C23)
+    # 5 V: the pins' first (J2, top left) along the top edge, under the regulator's top row: up into its input (1) and
+    # EN (3), its input cap C28. (In2's 5 V strip under the left pins takes it to the end of the board)
+    {"net": "5V", "w": 0.4, "runs": [("B", [(1.11, 0.9), (1.36, 0.65), (7.75, 0.65)]), ("B", [(4.0, 0.65), (4.0, 1.71)]),
+                                     ("B", [(5.9, 0.65), (5.9, 1.71)]), ("B", [(7.75, 0.65), (7.75, 1.65)])]},
+    # the regulator's ground (2) to a via under its body
+    {"net": "GND", "w": 0.3, "runs": [("B", [(4.95, 1.71), (4.95, 2.85)])], "vias": [(4.95, 2.85)]},
+    # 3V3: the regulator's output (5) down to P3, the module's 3V3 pin's via, and on along the row of its caps; on the
+    # top P3 to the module's 3V3 pin (3), and that to the pins' 3V3 (J2, third from the top). P3 feeds In2
+    {"net": "3V3", "w": 0.4, "runs": [("B", [(4.0, 3.99), (4.0, 4.6), (3.95, 5.1), (3.95, 6.05), (6.25, 6.05)]),
+                                      ("F", [(3.0, 3.53), (3.7, 3.53), (3.95, 3.78), (3.95, 5.1)]),
+                                      ("F", [(3.0, 3.53), (1.11, 3.44)])], "vias": [(3.95, 5.1)]},
+    # EN (45) out to the pins' EN (J3, top right); under it along the top edge to the 10k up (R30) and the 1 uF (C23)
     {"net": "EN", "w": 0.25, "runs": [("F", [(17.0, 1.83), (18.0, 1.83), (18.89, 0.9)]),
-                                      ("B", [(18.89, 0.9), (16.8, 0.9), (16.8, 3.8), (15.97, 3.8)]),
-                                      ("B", [(16.8, 2.2), (16.02, 2.2)])]},
-    # the module's ground pads round its edge: tied to the pour under it (GND_UNDER) and through the nine centre
-    # pads' vias to In1. The top row and its corners by one bar; 1, 2, 42, 43 and the two bottom corners inwards
+                                      ("B", [(18.89, 0.9), (13.6, 0.9), (13.6, 1.65)]), ("B", [(16.0, 0.9), (16.0, 1.69)])]},
+    # the module's ground pads round its edge, tied to the pour under it (GND_UNDER): the top row and its corners by
+    # one bar, 1, 2, 42, 43 inwards; the bottom corners (63, 64) each to a via of its own
     {"net": "GND", "w": 0.3, "runs": [("F", [(3.0, 0.78), (17.0, 0.78)])] + [("F", [(x, 0.78), (x, 1.75)]) for x in (5.75, 10.0, 14.25)]
      + [("F", [(3.0, 0.78), (3.0, 2.68)]), ("F", [(3.0, 1.83), (4.6, 1.83)]), ("F", [(3.0, 2.68), (4.6, 2.68)]),
         ("F", [(17.0, 3.53), (15.4, 3.53)]), ("F", [(17.0, 4.38), (15.4, 4.38)]), ("F", [(17.0, 3.53), (17.0, 4.38)])]},
-    # the two bottom corners: the router uses the room under the module, so each gets its own via: the left one
-    # just below it, the right one just inside it (below it is the only way up to the right row from the bottom row)
-    {"net": "GND", "w": 0.2, "runs": [("F", [(3.0, 14.78), (2.9, 15.75)]), ("F", [(17.0, 14.78), (16.15, 13.85)])],
-     "vias": [(2.9, 15.75), (16.15, 13.85)]},
-    # the battery's divider: IO8 (12) to a via just inside the module's pads, down to the middle of R14 / R15 and
-    # C24 underneath
-    {"net": "VBAT_ADC", "w": 0.2, "runs": [("F", [(3.0, 11.18), (3.5, 11.18), (3.9, 11.6)]),
-                                           ("B", [(3.9, 11.6), (4.2, 11.5), (5.9, 11.5), (6.33, 11.07), (6.33, 10.7)]),
-                                           ("B", [(4.67, 11.5), (4.67, 12.3), (4.72, 13.9)])], "vias": [(3.9, 11.6)]},
-    # the gyro (F): ground pins 1-3 together and to a via on their left; 6 and 7 to a via below; CS (12) round the
-    # right to VDD (8) and a 3V3 via; VDDIO (5) to a 3V3 via; each via beside its cap underneath (C12 on VDDIO,
-    # C13 on VDD). INT1 (4) from IO16 down the left; SDA (14), SCL (13) from IO17, IO18 straight down
-    {"net": "GND", "w": 0.25, "runs": [("F", [(8.838, 17.7), (8.838, 18.7)]), ("F", [(8.838, 17.7), (8.25, 17.2)]),
-                                       ("F", [(10.0, 19.36), (10.5, 19.36)]), ("F", [(10.25, 19.36), (10.25, 20.1)]),
-                                       ("B", [(10.25, 20.1), (10.63, 21.1)])], "vias": [(8.25, 17.2), (10.25, 20.1)]},
-    {"net": "3V3", "w": 0.25, "runs": [("F", [(9.5, 19.36), (9.45, 20.1)]), ("B", [(9.45, 20.1), (9.07, 21.1)]),
-                                       ("F", [(10.5, 17.54), (10.5, 17.0), (11.85, 17.0), (11.85, 19.9)]),
-                                       ("F", [(11.162, 19.2), (11.85, 19.2)]), ("B", [(11.85, 19.9), (12.6, 19.57)])],
-     "vias": [(9.45, 20.1), (11.85, 19.9)]},
-    {"net": "IMU_INT", "w": 0.2, "runs": [("F", [(7.45, 14.78), (7.45, 15.6), (7.65, 15.8), (7.65, 19.2), (8.838, 19.2)])]},
-    # (each with a via on its way, for the branch to its pull-up and the pins: the gyro is walled in on the top)
-    {"net": "SDA", "w": 0.2, "runs": [("F", [(8.3, 14.78), (8.3, 15.5), (9.5, 16.7), (9.5, 17.54)])], "vias": [(8.85, 16.05)]},
-    {"net": "SCL", "w": 0.2, "runs": [("F", [(9.15, 14.78), (9.15, 15.4), (10.0, 16.25), (10.0, 17.54)])], "vias": [(10.0, 16.25)]},
-    # the RGB LED: its supply (4) to a via onto C27 underneath
-    {"net": "VLED", "w": 0.3, "runs": [("F", [(16.415, 17.9), (16.415, 17.1)]), ("B", [(16.415, 17.1), (15.48, 17.0)])],
-     "vias": [(16.415, 17.1)]},
+    # (63 straight down to a via just off the module's corner, between R9's pads on B; 64 out below it. 63 used to go
+    # inwards on a diagonal, which walled IO11 (15) in: it then had no way out but the left channel, full)
+    {"net": "GND", "w": 0.2, "runs": [("F", [(3.0, 14.78), (2.98, 15.9)]), ("F", [(17.0, 14.78), (16.7, 15.65)])],
+     "vias": [(2.98, 15.9), (16.7, 15.65)]},
+    # the left channel between the module's 13-14 and J2 holds two tracks, not three: IO9 (13) ISENSE outermost to
+    # J2.7, IO10 (14) ADC_SPARE inside it to J2.6, both on F, fixed (Freerouting never fitted ISENSE, 2026-12-07);
+    # IO11 (15) goes inwards to a via, the router's
+    {"net": "ISENSE", "w": 0.15, "runs": [("F", [(3.0, 12.03), (1.845, 12.03), (1.845, 16.14), (1.11, 16.14)])]},
+    {"net": "ADC_SPARE", "w": 0.15, "runs": [("F", [(3.0, 12.88), (2.45, 12.88), (2.165, 13.165), (2.165, 17.41),
+                                                      (1.11, 17.41)])]},
+    # the battery's divider: IO8 (12) to a via between R14 and R15, along their top pads to C24
+    {"net": "VBAT_ADC", "w": 0.2, "runs": [("F", [(3.0, 11.18), (3.6, 11.18), (4.1, 10.69), (5.1, 10.69)]),
+                                           ("B", [(3.95, 10.69), (8.55, 10.69)])], "vias": [(5.1, 10.69)]},
+    # the gyro (F). Ground: 1-3 joined along their edge and to a via on their left (over C12's ground pad), 6 and 7
+    # to a via below them. 3V3: VDDIO (5) to a via below it, onto C12; CS (12) round the right to VDD (8) and a via
+    # below it, onto C13
+    {"net": "GND", "w": 0.25, "runs": [("F", [(8.838, 17.7), (8.838, 18.7)]), ("F", [(8.838, 18.2), (8.1, 18.2)]),
+                                       ("B", [(8.1, 18.2), (8.68, 17.6), (9.4, 17.25)])], "vias": [(8.1, 18.2)]},
+    {"net": "GND", "w": 0.25, "runs": [("F", [(10.0, 19.36), (10.5, 19.36)]), ("F", [(10.25, 19.36), (10.25, 20.1)])],
+     "vias": [(10.25, 20.1)]},
+    {"net": "3V3", "w": 0.25, "runs": [("F", [(9.5, 19.36), (9.45, 20.1)]), ("B", [(9.45, 20.1), (9.4, 19.15)]),
+                                       ("F", [(10.5, 17.54), (10.5, 17.0), (11.85, 17.0), (11.85, 20.15)]),
+                                       ("F", [(11.162, 19.2), (11.85, 19.2)]), ("B", [(11.85, 20.15), (11.5, 19.15)])],
+     "vias": [(9.45, 20.1), (11.85, 20.15)]},
+    # the RGB LED: its supply (4) to a via above it, into In2's 5 V and onto C27 underneath; its ground (2) to a via
+    # below-left of it (clear of the "IR" label), onto C27's other end
+    {"net": "5V", "w": 0.4, "runs": [("F", [(16.41, 17.9), (16.41, 17.05)]), ("B", [(16.41, 17.05), (16.45, 18.45)])],
+     "vias": [(16.41, 17.05)]},
+    {"net": "GND", "w": 0.25, "runs": [("F", [(14.59, 19.0), (13.9, 19.6)]), ("B", [(13.9, 19.6), (14.55, 18.45)])],
+     "vias": [(13.9, 19.6)]},
+    # C27's ground its own via too, straight above its pad (the user: R8, C27 and D7 pin 2 each a ground via)
+    {"net": "GND", "w": 0.25, "runs": [("B", [(14.55, 18.45), (14.55, 16.95)])], "vias": [(14.55, 16.95)]},
 ]
 
 
@@ -843,14 +910,16 @@ def route():
         keepout(*box)
     for cx, cy, sx, sy in ((0, 0, 1, 1), (W, 0, -1, 1), (0, H, 1, -1), (W, H, -1, -1)):
         keepout(0, 0, 0, 0, pts=[(cx, cy), (cx + sx * 1.0, cy), (cx, cy + sy * 1.0)])
+    label_boxes()
+    body_boxes()
+    no_via_areas()
     rules()
     pcbgen.project(OUT, CLASSES, default=(0.15, CLEAR), rules={"min_copper_edge_clearance": 0.3})
     for r_ in PRE:
         lay(r_)
-    # the module's nine centre pads: a via in each (tented); nothing is under them on the bottom
-    for x in (8.35, 10.0, 11.65):
-        for y in (6.13, 7.78, 9.43):
-            lay({"net": "GND", "w": 0.2, "runs": [], "vias": [(x, y)]})
+    # the module's centre pads: a via in each (tented); the bottom is clear under them
+    for x, y in CENTRE:
+        lay({"net": "GND", "w": 0.2, "runs": [], "vias": [(x, y)]})
     plane_plan("GND")
     plane_plan("3V3")
     plane_plan("5V")
@@ -862,13 +931,17 @@ def route():
     pcbnew.ZONE_FILLER(pcbgen.board).Fill(pcbgen.board.Zones())
     before = len(pcbgen.board.GetTracks())
     if os.environ.get("REROUTE") or not os.path.exists(SES):
-        for k in range(3):
-            freeroute()
+        # Freerouting's result swings with the pass limit: try a few, keep the first that routes everything
+        if os.path.exists(DSN0):
+            os.remove(DSN0)
+        for passes in [int(v) for v in os.environ.get("PASSES", "400,300,500,250,600,350,450").split(",")]:
+            freeroute(passes)
             import_ses()
             left = [n for n in unrouted() if n not in ("GND",)]
-            print("   pass", k + 1, "left:", left)
+            print("   %d passes, left:" % passes, left)
             if not left:
                 break
+        os.remove(DSN0)
     else:
         import_ses()
     print("tracks and vias:", before, "before the router,", len(pcbgen.board.GetTracks()), "after")

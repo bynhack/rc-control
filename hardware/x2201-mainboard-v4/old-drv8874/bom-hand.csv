@@ -1,0 +1,8 @@
+Comment,Designator,Footprint,Qty
+10uF,C21,C_0805_2012Metric,1
+100nF,C22,C_0805_2012Metric,1
+ESP32-S3-WROOM-1U-N16R8,U1,ESP32-S3-WROOM-1U,1
+IR 940nm 3mm,D6,LED_D3.0mm,1
+BAT+,W1,SolderWire-0.5sqmm_1x01_D0.9mm_OD2.1mm,1
+BAT-,W2,SolderWire-0.5sqmm_1x01_D0.9mm_OD2.1mm,1
+EP2 pads,J8,PinHeader_1x04_P2.54mm_Vertical,1

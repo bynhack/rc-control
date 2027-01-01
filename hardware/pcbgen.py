@@ -448,3 +448,7 @@ def model(m, filename, offset=(0.0, 0.0, 0.0), mm_units=True):
     d.m_Scale = pcbnew.VECTOR3D(s, s, s)
     d.m_Offset = pcbnew.VECTOR3D(*offset)
     m.Models().push_back(d)
+LCSC.update({  # core V3, 0805 for hand soldering; checked on lcsc.com 2026-12-07
+    ("4.7k", "R_0805_2012Metric"): "C17673",   # UNI-ROYAL 0805W8F4701T5E, 4.7k 1%
+    ("1uF", "C_0805_2012Metric"): "C28323",    # Samsung CL21B105KBFNNNE, 1 uF 50 V X7R
+})
