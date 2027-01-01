@@ -27,7 +27,7 @@
 | 東西 | 現況 | 和這份計畫有關的事實 |
 |---|---|---|
 | 車（X2201 主板） | 2026-11-17 下單，韌體還沒寫 | ESP32-S3 SuperMini（2026-11-19 用 esptool 實測：ESP32-S3FH4R2，rev v0.2，**4 MB 內建 flash**、2 MB PSRAM，USB 是內建的 USB-Serial/JTAG，flash 目前是空的）有 WiFi；EP2 走 CRSF，可以回傳遙測；IR 車號由 S3 發，可以用軟體設定 |
-| 方向盤（ESP32-P4 7B） | 可以用 | 板上的 ESP32-C6 可以做 WiFi（目前沒用）；32 MB flash，現在是單一 16 MB `factory` 分區、韌體 5.2 MB，**沒有 OTA 分區**；已經在讀 CRSF link stats |
+| 方向盤（ESP32-P4 7B） | 可以用 | 板上的 ESP32-C6 做 WiFi；32 MB flash，2026-12-27 起是兩個 7.5 MB 的 OTA 分區、韌體 5.9 MB（更早的韌體是單一 `factory` 分區，要用 USB 刷一次）；已經在讀 CRSF link stats |
 | 拱門（ESP32-C3） | 可以編譯、主機測試通過，還沒組裝 | USB 串口逐行輸出 JSON，時間是拱門開機後的 `t_ms`；C3 有 WiFi；韌體 189 KB |
 
 ## 2. 總體架構
@@ -92,7 +92,7 @@
 | `rc/dev/{id}/state` | 裝置 → | 心跳 1–2 Hz：電量、LQ/RSSI、溫度、狀態 |
 | `rc/dev/{id}/event` | 裝置 → | 撞擊、低電、過流、自檢失敗、OTA 進度、配對確認 |
 | `rc/dev/{id}/cmd` | → 裝置 | 設車號、限速、旗號、綁定、開始 OTA、重開（帶 id，裝置回 ack） |
-| `rc/arch/{id}/pass` | 拱門 → | `{boot_id, seq, car, t_ms, frames, span_ms}`（QoS 1） |
+| `rc/arch/{id}/pass` | 拱門 → | `{boot_id, seq, car, t_ms, frames, span_ms, sent_ms}`（QoS 1） |
 | `rc/track/{n}/live` | 伺服器 → | 這條賽道目前的場次狀態、名次、旗號（給方向盤） |
 | MQTT 遺囑（LWT） | broker | 裝置斷線時馬上標示為離線 |
 
@@ -125,8 +125,8 @@ ELRS 不建議多個發射端用同一個綁定短語同時運作（跳頻序列
 
 | 項目 | 做法 |
 |---|---|
-| 分區 | 車和拱門（4 MB）：見下面的分區表，每個 app 分區 1.94 MB，**韌體要小於這個大小**。P4（32 MB）：`ota_0` / `ota_1` 各 14 MB，nvs 位置不變，原本的設定會保留 |
-| 第一次切換 | 改分區表要 **USB 燒錄一次**，每台裝置一次。P4 要從 `factory` 改成 OTA 分區，到時候會先說明 |
+| 分區 | 車和拱門（4 MB）：見下面的分區表，每個 app 分區 1.94 MB，**韌體要小於這個大小**。P4（32 MB）：`ota_0` / `ota_1` 各 7.5 MB（韌體現在 5.9 MB），都放在前 16 MB：再往後要用 32 位元定址，ESP-IDF 在 P4 上還算實驗功能。nvs 位置不變，原本的設定會保留 |
+| 第一次切換 | 改分區表要 **USB 燒錄一次**，每台裝置一次。P4 從 `factory` 改成 OTA 分區也是這樣（2026-12-27 起的韌體） |
 | 簽章 | ESP-IDF 的「只在更新時驗簽、不開 Secure Boot」（`CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT`，RSA-3072）：OTA 時驗簽，不燒 eFuse，可以撤回。私鑰放在 Mac 上 repo 以外的地方，另外備份一份離線。repo 只放公鑰 |
 | 回滾 | 開 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`。新韌體開機後是「待驗證」狀態，自檢通過才 `esp_ota_mark_app_valid_cancel_rollback()`；自檢沒過或當機重開，就自動回到舊版。自檢項目：車要收得到 CRSF 幀、IR 計時器正常、電量讀得到、連得上 MQTT；方向盤要螢幕、USB host、無線模組有回應；拱門要輸入腳正常、連得上伺服器 |
 | 防降級 | 伺服器不派比裝置現有版本舊的韌體。eFuse 的 `secure_version` 先不用（不可逆） |

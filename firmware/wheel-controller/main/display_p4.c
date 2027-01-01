@@ -32,6 +32,15 @@
 #include "sound.h"
 #include "net.h"
 
+// The ELRS pins in the wiring hints, as crsf.c has them.
+#if CONFIG_WHEEL_ELRS_PINS_2_3
+#define ELRS_PIN_A "2"
+#define ELRS_PIN_B "3"
+#else
+#define ELRS_PIN_A "28"
+#define ELRS_PIN_B "30"
+#endif
+
 static const char *TAG = "display";
 
 // ---- layout (1024 x 600) -----------------------------------------------------
@@ -103,10 +112,10 @@ static const char *const TEXT[T_COUNT][2] = {
     [T_LINKED] = {"已连线", "已連線"},
     [T_CAR_OFF] = {"车未连线", "車未連線"},
     [T_CH_FMT] = {"CH1 转向 %d us     CH2 油门 %d us", "CH1 轉向 %d us     CH2 油門 %d us"},
-    [T_HINT_ELRS] = {"单线接法（BETAFPV 高频头）：信号线接 GPIO28。左边按钮切换接法。",
-                     "單線接法（BETAFPV 高頻頭）：信號線接 GPIO28。左邊按鈕切換接法。"},
-    [T_HINT_ELRS2] = {"双线接法（Nano 刷成发射机）：Nano 的 RX 接 GPIO28，TX 接 GPIO30。左边按钮切换接法。",
-                      "雙線接法（Nano 刷成發射機）：Nano 的 RX 接 GPIO28，TX 接 GPIO30。左邊按鈕切換接法。"},
+    [T_HINT_ELRS] = {"单线接法（BETAFPV 高频头）：信号线接 GPIO" ELRS_PIN_A "。左边按钮切换接法。",
+                     "單線接法（BETAFPV 高頻頭）：信號線接 GPIO" ELRS_PIN_A "。左邊按鈕切換接法。"},
+    [T_HINT_ELRS2] = {"双线接法（Nano 刷成发射机）：Nano 的 RX 接 GPIO" ELRS_PIN_A "，TX 接 GPIO" ELRS_PIN_B "。左边按钮切换接法。",
+                      "雙線接法（Nano 刷成發射機）：Nano 的 RX 接 GPIO" ELRS_PIN_A "，TX 接 GPIO" ELRS_PIN_B "。左邊按鈕切換接法。"},
     [T_HINT_SERIAL] = {"高频头旋钮拨到 0（转旋钮后要断电重开）。按“对频”或方向盘 N 键，再让接收机进入对频。"
                        "S-FHSS 不用按对频，接收机自己配。",
                        "高頻頭旋鈕撥到 0（轉旋鈕後要斷電重開）。按「對頻」或方向盤 N 鍵，再讓接收機進入對頻。"
@@ -1590,6 +1599,7 @@ static lv_display_t *display_start(const bsp_display_cfg_t *cfg) {
 
 void display_init(void) {
     bool flip = ui_flip_get();
+    ESP_LOGI(TAG, "screen %s", flip ? "turned 180" : "upright");
     bsp_display_cfg_t cfg = {
         .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
         .rotation = flip ? ESP_LV_ADAPTER_ROTATE_180 : ESP_LV_ADAPTER_ROTATE_0,

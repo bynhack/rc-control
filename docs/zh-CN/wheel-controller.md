@@ -25,6 +25,7 @@
 |---|---|---|
 | ELRS，Nano（双线） | GPIO28 → Nano RX，GPIO30 ← Nano TX | P3 端子；Nano 的 5V 接 CAN／RS485 端子第 1 脚 |
 | ELRS，BETAFPV（单线） | GPIO28 → CRSF | 半双工，400000 baud |
+| ELRS 换一组引脚 | GPIO2 代替 GPIO28，GPIO3 代替 GPIO30 | 编译时打开 `CONFIG_WHEEL_ELRS_PINS_2_3=y`（`idf.py menuconfig` → Wheel controller）。默认关闭 |
 | 四合一，PPM 或串口 | GPIO29 → 模块的 PPM 脚 | 模块 VIN 接 5V |
 | MCP4728 | I2C 端子的 SCL／SDA／GND（GPIO8／GPIO7，跟触控共用） | **VCC 接 12 PIN 排针的 3V3**，不要接 I2C 端子。见[改装玩具遥控器](toy-remote.md#dac-接线) |
 
@@ -67,5 +68,8 @@ idf.py -p /dev/cu.usbmodemXXXX flash
 - **换 WiFi**：在屏幕上操作。⚙ →“状态信息”最下面的 WiFi 栏 →“WiFi 设置”，选一个网络，用屏幕键盘输入密码。只能连 2.4 GHz。
 - WiFi 栏会显示 WiFi 和场馆服务器有没有连上。
 - **改发射端的绑定短语**：在车队管理页的驾驶台那一行按“写入发射端”。P4 经 ELRS 参数协议（和遥控器 Lua 菜单同一套）叫模块开 WiFi，暂时离开场馆 WiFi 连过去，写入 UID、叫模块重启，再连一次读它实际在用的 UID 核对，约 30 秒。引擎要先关。
+- **无线升级固件**：在驾驶台那张卡片上按 ⋯ →“升级 P4 固件”，上传编译出来的 `wheel-controller.bin`，或选一个上传过的。约 1 分半钟（服务器压缩后再传，P4 边下载边解压），引擎要先关；下载中开引擎会取消。新固件 90 秒内连不上服务器会自动退回旧版。设置都会保留。
+  - 固件分两种，看 ELRS 模块接哪两个脚：`p4-io28`（GPIO28/30，默认）和 `p4-io2`（GPIO2/3，`CONFIG_WHEEL_ELRS_PINS_2_3`）。不是同一种的会被拒绝。
+  - 2026-12-27 之前的固件只有一个程序区，要先用 USB 刷一次（`idf.py flash`，设置会保留），之后才能无线升级。
 - 换车时，P4 也会被服务器叫去对车的接收机下 Enable Rx WiFi，车就不用重新上电。
 - C6 的固件是出厂的 esp-hosted，所以主机端固定用 esp_hosted 1.4.* 和 esp_wifi_remote 1.2.5（和 Waveshare 自己的示例一样）。换成新版会出现“major version mismatch”，WiFi 连不上。

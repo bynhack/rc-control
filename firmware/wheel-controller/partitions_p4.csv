@@ -1,6 +1,10 @@
-# ESP32-P4 7B (32 MB flash): same nvs and phy_init as "single app large",
-# so saved settings survive, with room for the dashboard images.
-# Name,   Type, SubType, Offset,  Size
-nvs,      data, nvs,     0x9000,  0x6000,
-phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, 0x10000, 16M,
+# ESP32-P4 7B (32 MB flash): two app slots for updates over WiFi (ota.c). nvs and phy_init are where they always
+# were, so saved settings survive the change from the single 16 MB "factory" slot, and ota_0 is where that was.
+# Both slots stay below 16 MB: past that the flash needs 32-bit addresses, which ESP-IDF calls experimental on
+# the P4. server/internal/fleet/firmware.go knows the slot size.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+ota_0,    app,  ota_0,   0x10000,  0x780000,
+ota_1,    app,  ota_1,   0x790000, 0x780000,
+otadata,  data, ota,     0xF10000, 0x2000,

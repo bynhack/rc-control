@@ -22,8 +22,14 @@ static const char *TAG = "crsf";
 // CRSF_PIN carries both directions in one-wire mode, or only ours (to the
 // module's RX) in two-wire mode, where the module's TX comes in on
 // CRSF_RX_PIN.
+// Which pair: CONFIG_WHEEL_ELRS_PINS_2_3.
+#if CONFIG_WHEEL_ELRS_PINS_2_3
+#define CRSF_PIN 2
+#define CRSF_RX_PIN 3
+#else
 #define CRSF_PIN 28
 #define CRSF_RX_PIN 30
+#endif
 #define CRSF_BAUD 400000
 #define FRAME_PERIOD_MS 4
 // One device ping every this many frames (~1 s), to tell TX alive from dead.

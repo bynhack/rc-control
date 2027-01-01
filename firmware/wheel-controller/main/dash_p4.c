@@ -584,6 +584,82 @@ static void ov_show(void) {
     }
 }
 
+// ---- the start lights (centre, over both) --------------------------------------
+// While the car's session counts down to the green flag (net_go_us), five lamps
+// come on one by one and the seconds left stand under them; the throttle is held
+// all the while (control_hold_until). At the green flag the lamps turn green for
+// a moment. The time is the P4's own, from when the server's countdown arrived.
+
+#define LAMPS 5
+#define LAMP_D 64
+#define LAMP_GAP 24
+#define LAMP_OFF 0x1b222c
+#define LAMP_RED 0xff2a22
+#define LAMP_GREEN 0x2ee88a
+#define GO_SHOWN_US 1200000
+
+static struct {
+    lv_obj_t *panel, *lamp[LAMPS], *num, *go;
+    int64_t green_us; // the green flag these lights count to, 0 = none
+    int64_t from_us;  // when they came on, for the lamps' pace
+    int state;        // what is drawn: -1 hidden, else lit * 100 + seconds, 999 = GO
+} s_lights = {.state = -1};
+
+static void lights_build(lv_obj_t *scr) {
+    int w = LAMPS * LAMP_D + (LAMPS - 1) * LAMP_GAP + 2 * 40;
+    lv_obj_t *p = box(scr, 512 - w / 2, 150, w, 316, 28, 0x05070b);
+    lv_obj_set_style_bg_opa(p, LV_OPA_90, 0);
+    lv_obj_set_style_border_width(p, 2, 0);
+    lv_obj_set_style_border_color(p, hex(0x2a3442), 0);
+    s_lights.panel = p;
+    for (int i = 0; i < LAMPS; i++) {
+        s_lights.lamp[i] = box(p, 40 + i * (LAMP_D + LAMP_GAP), 36, LAMP_D, LAMP_D, LV_RADIUS_CIRCLE, LAMP_OFF);
+    }
+    s_lights.num = text_at(p, &saira_thin_132, 0xe8edf2, w / 2, 262, 240, LV_TEXT_ALIGN_CENTER);
+    s_lights.go = text_at(p, &cjk_32, LAMP_GREEN, w / 2, 222, 240, LV_TEXT_ALIGN_CENTER);
+    set_text(s_lights.go, "GO");
+    visible(p, false);
+}
+
+static void lights_show(void) {
+    int64_t now = esp_timer_get_time(), go = net_go_us();
+    if (go > now) {
+        if (!s_lights.green_us) {
+            s_lights.from_us = now;
+        }
+        s_lights.green_us = go;
+    } else if (s_lights.green_us > now) {
+        s_lights.green_us = 0; // the start was called off
+    } else if (s_lights.green_us && now - s_lights.green_us > GO_SHOWN_US) {
+        s_lights.green_us = 0;
+    }
+    int state = -1;
+    if (s_lights.green_us > now) {
+        int64_t total = s_lights.green_us - s_lights.from_us, left = s_lights.green_us - now;
+        int lit = total > 0 ? (int)((total - left) * LAMPS / total) + 1 : LAMPS;
+        state = (lit > LAMPS ? LAMPS : lit) * 100 + (int)((left + 999999) / 1000000);
+    } else if (s_lights.green_us) {
+        state = 999;
+    }
+    if (state == s_lights.state) {
+        return;
+    }
+    s_lights.state = state;
+    visible(s_lights.panel, state >= 0);
+    if (state < 0) {
+        return;
+    }
+    bool green = state == 999;
+    for (int i = 0; i < LAMPS; i++) {
+        lv_obj_set_style_bg_color(s_lights.lamp[i], hex(green ? LAMP_GREEN : i < state / 100 ? LAMP_RED : LAMP_OFF), 0);
+    }
+    visible(s_lights.num, !green);
+    visible(s_lights.go, green);
+    if (!green) {
+        set_number(s_lights.num, state % 100);
+    }
+}
+
 // ---- switching ---------------------------------------------------------------
 
 static const int DASH_NAMES[DASHES] = {T_DASH_A, T_DASH_B};
@@ -628,6 +704,7 @@ void dash_build(lv_obj_t *scr) {
         s_dot[i] = d;
     }
     ov_build(scr);
+    lights_build(scr);
     s_toast = text_at(scr, &cjk_32, C_TEXT, 512, 120, 300, LV_TEXT_ALIGN_CENTER);
     visible(s_toast, false);
     lv_obj_add_event_cb(scr, on_gesture, LV_EVENT_GESTURE, NULL);
@@ -637,6 +714,7 @@ void dash_build(lv_obj_t *scr) {
 void dash_show(const dash_values_t *v) {
     s_dash[s_cur].show(v);
     ov_show();
+    lights_show();
     if (s_toast_at >= 0 && esp_timer_get_time() - s_toast_at > TOAST_US) {
         visible(s_toast, false);
         s_toast_at = -1;

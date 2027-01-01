@@ -34,6 +34,7 @@ typedef struct {
     float speed;     // modelled speed -1..1, negative when reversing
     float gear_max;  // the current gear's power cap 0..1
     bool braking;
+    bool held;       // the start lights hold the throttle (control_hold_until)
     const char *off_reason; // why the engine is off: "BOOT", "E-STOP", ...
     const char *notice;     // a refused action, shown for a moment, else NULL
     control_output_t output;
@@ -53,6 +54,12 @@ const char *control_ignition_on(int64_t now_us);
 void control_ignition_off(const char *reason);
 // Engine off and everything centred, regardless of input.
 void control_estop(void);
+
+// The start lights (net.c, from the venue server's countdown): until until_us
+// the gas pedal does nothing, forward or reverse, and a car still rolling is
+// slowed to a stop; steering and the brake work as always. 0 lets go at once.
+// It ends by this clock alone, so a lost server can never keep a car held.
+void control_hold_until(int64_t until_us);
 
 // One gear up (+1) or down (-1). Returns NULL, or why it was refused.
 const char *control_shift(int dir, int64_t now_us);

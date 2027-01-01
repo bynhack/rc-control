@@ -4,6 +4,7 @@
 // Wiring (P4 7B, terminal P3): one wire: module CRSF pin -> GPIO28; two
 // wires: GPIO28 -> Nano RX, GPIO30 <- Nano TX. GND -> GND. 400000 baud,
 // BETAFPV DIP switches 3 and 4 ON.
+// With CONFIG_WHEEL_ELRS_PINS_2_3: GPIO2 in place of GPIO28, GPIO3 in place of GPIO30.
 //
 // Channel 1 = steering, channel 2 = throttle, the rest centred.
 #pragma once

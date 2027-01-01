@@ -11,3 +11,9 @@ CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 # 1 ms ticks so the CRSF sender can run every 4 ms.
 CONFIG_FREERTOS_HZ=1000
+
+# Screen starts turned 180 degrees (the flip button still overrides it).
+CONFIG_WHEEL_SCREEN_FLIP_DEFAULT=y
+
+# ELRS wired two-wire, a Nano as the transmitter (the wiring button still overrides it).
+CONFIG_WHEEL_ELRS_TWO_WIRE_DEFAULT=y

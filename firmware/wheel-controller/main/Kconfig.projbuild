@@ -1,0 +1,27 @@
+menu "Wheel controller"
+
+config WHEEL_SCREEN_FLIP_DEFAULT
+    bool "Screen turned 180 degrees by default"
+    default y
+    help
+        How the screen starts on a freshly flashed board, before the
+        flip button on the setup page has ever been pressed. The button
+        still works and its choice is kept in NVS.
+
+config WHEEL_ELRS_TWO_WIRE_DEFAULT
+    bool "ELRS wired two-wire (Nano as the transmitter) by default"
+    default y
+    help
+        How ELRS is wired on a freshly flashed board, before the wiring
+        button has ever been pressed: two-wire Nano (RX to GPIO28, TX to
+        GPIO30) or one-wire. The button still works and is kept in NVS.
+
+config WHEEL_ELRS_PINS_2_3
+    bool "ELRS on GPIO2 / GPIO3 instead of GPIO28 / GPIO30"
+    default n
+    help
+        Which pins of the P3 terminal the ELRS module is wired to. Off:
+        GPIO28 to the module's RX (or its one CRSF wire), GPIO30 from its
+        TX. On: GPIO2 to its RX (or CRSF wire), GPIO3 from its TX.
+
+endmenu

@@ -36,6 +36,7 @@
 #include "ffb.h"
 #include "multi.h"
 #include "net.h"
+#include "ota.h"
 #include "radio.h"
 #include "remote.h"
 #include "sound.h"
@@ -446,6 +447,7 @@ void app_main(void) {
     sound_start();
     remote_start();
     net_start(); // venue WiFi + MQTT through the C6, once provisioned
+    ota_confirm_task_start(); // an image that came over the air is kept once it has reached the server
 
     xTaskCreatePinnedToCore(usb_lib_task, "usb_lib", 4096, xTaskGetCurrentTaskHandle(), 2, NULL, 0);
     ulTaskNotifyTake(pdFALSE, pdMS_TO_TICKS(1000));

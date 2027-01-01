@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 #include "wheel.h"
 
 static const char *TAG = "radio";
@@ -552,8 +553,14 @@ void ui_ffb_set(int pct) {
     }
 }
 
+// Until the flip button is pressed, the screen starts the way the build
+// says (CONFIG_WHEEL_SCREEN_FLIP_DEFAULT): no setup on each new board.
 bool ui_flip_get(void) {
+#ifdef CONFIG_WHEEL_SCREEN_FLIP_DEFAULT
+    uint8_t v = 1;
+#else
     uint8_t v = 0;
+#endif
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         nvs_get_u8(h, NVS_KEY_FLIP, &v);
@@ -573,9 +580,15 @@ void ui_flip_set(bool flip) {
 
 static int s_duplex = -1;
 
+// Until the wiring button is pressed, ELRS starts the way the build says
+// (CONFIG_WHEEL_ELRS_TWO_WIRE_DEFAULT: the two-wire Nano).
 bool ui_elrs_duplex_get(void) {
     if (s_duplex < 0) {
+#ifdef CONFIG_WHEEL_ELRS_TWO_WIRE_DEFAULT
+        uint8_t v = 1;
+#else
         uint8_t v = 0;
+#endif
         nvs_handle_t h;
         if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
             nvs_get_u8(h, NVS_KEY_DUPLEX, &v);

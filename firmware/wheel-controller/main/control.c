@@ -48,6 +48,7 @@ static int64_t s_last_input_us = -1;
 static int64_t s_last_wheel_us = -1; // real wheel samples only
 static int64_t s_last_tick_us = -1;
 static int64_t s_timeout_us;
+static int64_t s_hold_until_us; // the start lights: no throttle before this, 0 = none
 static const char *s_off_reason = "BOOT";
 static const char *s_notice;
 static int64_t s_notice_at;
@@ -107,7 +108,11 @@ static bool braking_locked(void) {
     return s_brake > PEDAL_DEAD;
 }
 
-static void model_locked(float dt) {
+static bool held_locked(int64_t now_us) {
+    return s_hold_until_us > now_us;
+}
+
+static void model_locked(float dt, bool held) {
     float max = gear_max(s_gear);
     float target = 0.0f;
     // Setting the throttle start: the pedal goes out as it is (up to
@@ -119,6 +124,13 @@ static void model_locked(float dt) {
     }
     if (!braking_locked() && s_gas > PEDAL_DEAD) {
         target = s_gas * max * (s_gear == GEAR_R ? -1.0f : 1.0f);
+    }
+    if (held) {
+        // Under the start lights: no drive, whatever the pedal says. A car that
+        // was still rolling stops as fast as it would pull away, not at COAST.
+        s_target = 0.0f;
+        s_speed = approach(s_speed, 0.0f, (braking_locked() ? BRAKE_RATE * s_brake + ACCEL_RATE : ACCEL_RATE) * dt);
+        return;
     }
     s_target = target;
     if (cal && !braking_locked() && target * s_speed >= 0.0f) {
@@ -230,6 +242,12 @@ void control_ignition_off(const char *reason) {
     portEXIT_CRITICAL(&s_lock);
 }
 
+void control_hold_until(int64_t until_us) {
+    portENTER_CRITICAL(&s_lock);
+    s_hold_until_us = until_us;
+    portEXIT_CRITICAL(&s_lock);
+}
+
 void control_estop(void) {
     portENTER_CRITICAL(&s_lock);
     s_engine = true; // so stop_locked() records the reason
@@ -272,7 +290,7 @@ void control_tick(int64_t now_us) {
         stop_locked("WHEEL LOST");
     }
     if (s_engine) {
-        model_locked(dt);
+        model_locked(dt, held_locked(now_us));
         output_locked(now_us, drift);
     } else {
         s_out = (control_output_t){0};
@@ -302,6 +320,7 @@ control_view_t control_view(int64_t now_us) {
         .speed = s_speed,
         .gear_max = gear_max(s_gear),
         .braking = braking_locked(),
+        .held = held_locked(now_us),
         .off_reason = s_off_reason,
         .notice = s_notice,
         .output = fresh(now_us) ? s_out : (control_output_t){0},

@@ -8,7 +8,7 @@
 #include <stdbool.h>
 
 void net_start(void);  // after radio_init (NVS); does nothing until the WiFi and server are set
-// Console lines starting with "id" or "net". Returns false for any other line.
+// Console lines starting with "id", "net" or "ota". Returns false for any other line.
 bool net_console_line(const char *line);
 
 // ---- for the screen (display_p4.c) ----
@@ -66,6 +66,10 @@ typedef struct {
     int laps, pos, of, last_ms, best_ms, best_all_ms;
 } net_info_t;
 net_info_t net_info(void);
+// The start lights: when the green flag is due, on esp_timer's clock, while the
+// car's session counts down to it; 0 when it doesn't. The throttle is held
+// until then (control_hold_until). Cheap: the dashboard asks every frame.
+int64_t net_go_us(void);
 void net_set_phrase(const char *phrase); // to the server (which writes the module), or written here when off it
 
 // main.c: a wheel base is attached.

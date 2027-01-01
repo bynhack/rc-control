@@ -4,7 +4,7 @@
 //   rc/dev/{id}/hello  -> on connect: kind "wheel", firmware, reset reason
 //   rc/dev/{id}/state  -> every second: active car, radio, ELRS module and link, wheel, engine
 //   rc/dev/{id}/event  -> command progress: {ack, ok, done, msg}
-//   rc/dev/{id}/cmd    <- {id, cmd: set | reboot | tx_uid | rx_wifi, ...}
+//   rc/dev/{id}/cmd    <- {id, cmd: set | reboot | tx_uid | rx_wifi | ota, ...}
 //
 // tx_uid writes a new UID into the ELRS module (a Nano flashed as "RX as TX"): the module is told to start its
 // own hotspot through its CRSF menu ("Enable WiFi"), the P4 joins it, overrides the UID in /options.json and
@@ -27,6 +27,7 @@
 #include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_http_client.h"
+#include "diag.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -47,6 +48,7 @@
 #include "control.h"
 #include "crsf.h"
 #include "net.h"
+#include "ota.h"
 #include "radio.h"
 
 static const char *TAG = "net";
@@ -74,6 +76,10 @@ static bool s_wifi_ok;      // the C6 came up
 static bool s_wifi_tried;   // wifi_start() has run
 static volatile net_wifi_t s_wifi = NET_WIFI_OFF;
 static volatile int s_reason;
+// For the server's log: how often the WiFi link and the server connection were lost since the start, and the last
+// crash (diag.c), read once at the start and sent with every hello of this run.
+static volatile uint32_t s_wifi_drops, s_mqtt_drops;
+static char s_crash[320];
 
 // Screen requests, done by net_task so the UI never waits on the C6.
 typedef struct {
@@ -180,6 +186,9 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         xEventGroupSetBits(s_ev, GOT_IP);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         s_reason = ((wifi_event_sta_disconnected_t *)data)->reason;
+        if (xEventGroupGetBits(s_ev) & GOT_IP) { // a link that was up went down: failed tries to join do not count
+            s_wifi_drops++;
+        }
         xEventGroupClearBits(s_ev, GOT_IP | ASSOC);
         if (s_cfg.ssid[0] && !s_lent) {
             s_wifi = NET_WIFI_FAILED;
@@ -221,6 +230,9 @@ static bool wifi_start(void) {
         return false;
     }
     esp_wifi_set_ps(WIFI_PS_NONE); // mains powered: no modem sleep, which made the broker drop it now and then
+    // Set here, not only by net_start(): on a board with no WiFi saved, the first start is the screen's scan, and
+    // without this the join after it saw "not ok" and the screen said the C6 did not answer.
+    s_wifi_ok = true;
     return true;
 }
 
@@ -262,9 +274,20 @@ static const char *reset_reason(void) {
 }
 
 static void hello(void) {
-    char s[160];
-    snprintf(s, sizeof s, "{\"kind\":\"wheel\",\"fw\":\"%s\",\"reset\":\"%s\",\"idf\":\"%s\"}",
-             esp_app_get_description()->version, reset_reason(), esp_get_idf_version());
+    // "build" tells two builds of the same git version apart: it is how the server sees that an update took
+    const esp_app_desc_t *d = esp_app_get_description();
+    static char s[760]; // only the MQTT task says hello
+    char build[17];
+    ota_build(build);
+    int n = snprintf(s, sizeof s,
+             "{\"kind\":\"wheel\",\"fw\":\"%s\",\"hw\":\"%s\",\"build\":\"%s\",\"built\":\"%s %s\",\"ota\":1,\"ota_enc\":\"zlib\",\"up_s\":%lld,"
+             "\"reset\":\"%s\",\"idf\":\"%s\",\"wifi_drops\":%lu,\"wifi_reason\":%d,\"mqtt_drops\":%lu",
+             d->version, ota_hw(), build, d->date, d->time, esp_timer_get_time() / 1000000, reset_reason(),
+             esp_get_idf_version(), (unsigned long)s_wifi_drops, s_reason, (unsigned long)s_mqtt_drops);
+    if (s_crash[0]) { // where the run before this one died
+        n += snprintf(s + n, sizeof s - n, ",\"crash\":\"%s\"", s_crash);
+    }
+    snprintf(s + n, sizeof s - n, "}");
     publish("hello", s);
 }
 
@@ -292,6 +315,12 @@ static void state(void) {
     cJSON_AddBoolToObject(o, "engine", v.engine);
     cJSON_AddNumberToObject(o, "up_s", (double)(now / 1000000));
     cJSON_AddNumberToObject(o, "wifi_rssi", wrssi);
+    cJSON_AddNumberToObject(o, "wifi_ch", wrssi ? ap.primary : 0);
+    cJSON_AddNumberToObject(o, "wifi_drops", s_wifi_drops);
+    cJSON_AddNumberToObject(o, "wifi_reason", s_reason);
+    cJSON_AddNumberToObject(o, "mqtt_drops", s_mqtt_drops);
+    // esp_hosted takes its packet buffers from this pool and stops the program when it is empty
+    cJSON_AddNumberToObject(o, "dma_min", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
     if (s_have_tx_uid) {
         int u[6];
         for (int i = 0; i < 6; i++) {
@@ -326,6 +355,9 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data) {
         break;
     }
     case MQTT_EVENT_DISCONNECTED:
+        if (xEventGroupGetBits(s_ev) & MQTT_UP) {
+            s_mqtt_drops++;
+        }
         xEventGroupClearBits(s_ev, MQTT_UP);
         break;
     case MQTT_EVENT_ERROR:
@@ -779,6 +811,17 @@ static bool phrase_uid(const char *phrase, int uid[6]) {
 static portMUX_TYPE s_info_lock = portMUX_INITIALIZER_UNLOCKED;
 static net_info_t s_info;
 static int64_t s_info_at = -1;
+// The start lights (net_go_us). GO_MAX_MS is past the server's longest countdown:
+// a wrong number can't hold a car for longer.
+#define GO_MAX_MS 35000
+static int64_t s_go_us; // under s_info_lock: 64 bits are not one write on this CPU
+
+int64_t net_go_us(void) {
+    taskENTER_CRITICAL(&s_info_lock);
+    int64_t go = s_go_us;
+    taskEXIT_CRITICAL(&s_info_lock);
+    return go;
+}
 
 static void local_job(const char *state, const char *msg) {
     taskENTER_CRITICAL(&s_info_lock);
@@ -864,6 +907,25 @@ static void on_info(const char *data, int len) {
     in.has_race = cJSON_IsObject(race);
     STR(in.session, race, "session");
     STR(in.race_state, race, "state");
+    // The start lights: race.go_in_ms is how long after the server sent this the
+    // green flag comes. Counted from now, on this clock: no wall clock needed.
+    // The server says it again every second; of those the earliest wins, since
+    // a message can only arrive late, never early.
+    int64_t go = 0;
+    if (in.has_race && !strcmp(in.race_state, "countdown")) {
+        int64_t ms = NUM(race, "go_in_ms"), now = esp_timer_get_time();
+        if (ms > 0) {
+            go = now + (ms > GO_MAX_MS ? GO_MAX_MS : ms) * 1000;
+            int64_t was = net_go_us();
+            if (was > now && was < go) {
+                go = was;
+            }
+        }
+    }
+    taskENTER_CRITICAL(&s_info_lock);
+    s_go_us = go;
+    taskEXIT_CRITICAL(&s_info_lock);
+    control_hold_until(go);
     if (in.has_race) {
         in.laps = (int)NUM(race, "laps"), in.pos = (int)NUM(race, "pos"), in.of = (int)NUM(race, "of");
         in.last_ms = (int)NUM(race, "last_ms"), in.best_ms = (int)NUM(race, "best_ms");
@@ -1103,6 +1165,11 @@ static void net_task(void *arg) {
                     tx_uid_cmd(ack, j);
                 } else if (!strcmp(cmd, "rx_wifi")) {
                     rx_wifi_cmd(ack);
+                } else if (!strcmp(cmd, "ota")) {
+                    char host[40];
+                    int port;
+                    split_host(s_cfg.server, host, sizeof host, &port, 1883);
+                    ota_run(ack, host, j, event_step); // reboots if it worked
                 } else if (!strcmp(cmd, "set") && cJSON_GetObjectItem(j, "car")) {
                     int n = (int)cJSON_GetNumberValue(cJSON_GetObjectItem(j, "car"));
                     if (n < 1 || n > CAR_COUNT) {
@@ -1146,6 +1213,10 @@ void net_start(void) {
     s_cmds = xQueueCreate(4, sizeof(char *));
     s_reqs = xQueueCreate(2, sizeof(net_req_t));
     load();
+    if (diag_crash(s_crash, sizeof s_crash)) {
+        ESP_LOGW(TAG, "the run before this one crashed: %s", s_crash);
+        diag_crash_reported();
+    }
     uint8_t r[16];
     esp_fill_random(r, sizeof r);
     for (int i = 0; i < 16; i++) {
@@ -1282,6 +1353,19 @@ bool net_console_line(const char *line) {
     }
     if (!strcmp(line, "id")) {
         printf("id %s wheel %s\n", s_id, esp_app_get_description()->version);
+        return true;
+    }
+    if (!strcmp(line, "ota")) {
+        ota_print();
+        return true;
+    }
+    if (!strncmp(line, "crash", 5)) { // bench: "crash" shows the last one, "crash abort" / "crash fault" make one
+        if (line[5] == ' ') {
+            diag_crash_now(line + 6);
+        }
+        printf("crash %s | wifi_drops %lu reason %d mqtt_drops %lu dma_min %u\n", s_crash[0] ? s_crash : "-",
+               (unsigned long)s_wifi_drops, s_reason, (unsigned long)s_mqtt_drops,
+               (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
         return true;
     }
     if (strncmp(line, "net", 3) || (line[3] && line[3] != ' ')) {
