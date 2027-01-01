@@ -159,3 +159,82 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestStartCountdown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v.db")
+	base := time.Date(2026, 12, 30, 14, 0, 0, 0, time.Local)
+	c := &clock{base}
+	st, v := open(t, path, c)
+	flags := make(chan struct{}, 16)
+	v.OnFlag(func() { flags <- struct{}{} })
+
+	rec, err := v.CreateSession(1, NewSession{Kind: timing.Race, Laps: 3, CountdownS: 5, Entries: []timing.Entry{{Car: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-flags
+	if err := v.Control(rec.ID, Start); err != nil {
+		t.Fatal(err)
+	}
+	<-flags
+	snap, _ := v.Snapshot(1)
+	if snap.Session.State != timing.Countdown || snap.Session.GreenMs != base.Add(5*time.Second).UnixMilli() {
+		t.Fatalf("after start: %s, green %d", snap.Session.State, snap.Session.GreenMs)
+	}
+	if err := v.Control(rec.ID, Start); err != ErrState {
+		t.Fatalf("a second start under the lights: %v", err)
+	}
+	// a new session can't push this one aside
+	if _, err := v.CreateSession(1, NewSession{Kind: timing.Practice, Open: true}); err != ErrBusy {
+		t.Fatalf("new session under the lights: %v", err)
+	}
+
+	// hold, then start again: the lights run from the new start
+	if err := v.Control(rec.ID, Hold); err != nil {
+		t.Fatal(err)
+	}
+	<-flags
+	if snap, _ = v.Snapshot(1); snap.Session.State != timing.Scheduled || snap.Session.GreenMs != 0 {
+		t.Fatalf("held: %s", snap.Session.State)
+	}
+	if err := v.Control(rec.ID, Hold); err != ErrState {
+		t.Fatalf("hold without lights: %v", err)
+	}
+	c.t = base.Add(10 * time.Second)
+	if err := v.Control(rec.ID, Start); err != nil {
+		t.Fatal(err)
+	}
+	<-flags
+	c.t = base.Add(14 * time.Second)
+	v.Tick()
+	if snap, _ = v.Snapshot(1); snap.Session.State != timing.Countdown {
+		t.Fatalf("green flag early: %s", snap.Session.State)
+	}
+	c.t = base.Add(15100 * time.Millisecond)
+	v.Tick()
+	<-flags
+	snap, _ = v.Snapshot(1)
+	if snap.Session.State != timing.Running || snap.Session.StartedMs != base.Add(15*time.Second).UnixMilli() || snap.Session.GreenMs != 0 {
+		t.Fatalf("after the lights: %s, started %d", snap.Session.State, snap.Session.StartedMs)
+	}
+
+	// a server that stops under the lights comes back waiting for a start
+	rec2, err := v.CreateSession(2, NewSession{Kind: timing.Race, Laps: 3, CountdownS: 5, Entries: []timing.Entry{{Car: 5}}, Start: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	st, v = open(t, path, c)
+	defer st.Close()
+	snap, _ = v.Snapshot(2)
+	if snap.Session.ID != rec2.ID || snap.Session.State != timing.Scheduled || snap.Session.CountdownMs != 5000 {
+		t.Fatalf("restored: %s, countdown %d", snap.Session.State, snap.Session.CountdownMs)
+	}
+	if snap, _ = v.Snapshot(1); snap.Session.State != timing.Running {
+		t.Fatalf("track 1 restored: %s", snap.Session.State)
+	}
+
+	if _, err := v.CreateSession(2, NewSession{Kind: timing.Practice, Open: true, CountdownS: 31}); err == nil {
+		t.Fatal("a 31 s countdown passed")
+	}
+}

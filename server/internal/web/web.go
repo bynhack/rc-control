@@ -2,12 +2,12 @@
 //
 //	GET  /api/tracks                      tracks and arches
 //	GET  /api/tracks/{id}/live            the track's snapshot
-//	GET  /api/tracks/{id}/stream          snapshots as server-sent events
+//	GET  /api/tracks/{id}/stream          snapshots as they change (stream.go)
 //	GET  /api/tracks/{id}/passes?limit=   raw arch passes, newest first
 //	POST /api/tracks/{id}/sessions        new session (venue.NewSession)
 //	GET  /api/sessions?track=&limit=      sessions, newest first
 //	GET  /api/sessions/{id}               a session and its standings
-//	POST /api/sessions/{id}/{action}      start | checker | finish | abort
+//	POST /api/sessions/{id}/{action}      start | hold | checker | finish | abort
 //	GET  /screen/track/{id}               the track's big screen
 //	GET  /ops                             operations
 //
@@ -127,7 +127,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 }
 
 // stream sends the track's snapshot on every change, and a comment every 15 s
-// so proxies and the browser keep the connection open.
+// so the connection stays open (stream.go).
 func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	id, err := pathInt(r, "id")
 	if err != nil {
@@ -140,30 +140,25 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer stop()
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		fail(w, errors.New("streaming not supported"))
+	out, err := openStream(w, r)
+	if err != nil {
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("X-Accel-Buffering", "no")
-	ping := time.NewTicker(15 * time.Second)
+	defer out.stop()
+	ping := time.NewTicker(streamPing)
 	defer ping.Stop()
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-out.done:
 			return
 		case b, ok := <-ch:
-			if !ok {
+			if !ok || out.send(b) != nil {
 				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", b)
-			fl.Flush()
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
-			fl.Flush()
+			if out.ping() != nil {
+				return
+			}
 		}
 	}
 }

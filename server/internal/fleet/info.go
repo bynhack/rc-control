@@ -5,7 +5,14 @@ package fleet
 //
 //	{station: {id, name, phrase, track}, tx: "ok" | "old" | "unknown",
 //	 job: {state, msg} | null, car: {name, no, online} | null,
-//	 race: {session, state, laps, last_ms, best_ms, pos, of, best_all_ms, end_ms} | null}
+//	 race: {session, state, laps, last_ms, best_ms, pos, of, best_all_ms, end_ms, go_in_ms} | null}
+//
+// A race in state "countdown" carries go_in_ms: the green flag comes that many
+// milliseconds after this message was sent. The P4 shows the start lights and
+// holds the car's throttle until then, by its own clock from the moment the
+// message arrived, so it needs no wall clock and a late message only shortens
+// the wait. The info is sent again every second while the lights run, and at
+// once when a session changes state (KickInfo).
 //
 // tx says whether the P4's ELRS module holds the station's phrase. A P4 asks
 // for a new phrase from its screen on rc/dev/{id}/req: {phrase}. The server
@@ -32,6 +39,16 @@ type Race struct {
 	Of        int    `json:"of"`
 	BestAllMs int64  `json:"best_all_ms"` // the session's best lap, any car
 	EndMs     int64  `json:"end_ms"`      // a timed session's end (wall time), 0 if none
+	GreenMs   int64  `json:"-"`           // countdown: the green flag (wall time)
+	GoInMs    int64  `json:"go_in_ms,omitempty"`
+}
+
+// KickInfo sends the P4s their info now instead of at the next second.
+func (f *Fleet) KickInfo() {
+	select {
+	case f.kick <- struct{}{}:
+	default:
+	}
 }
 
 // RaceFunc gives a car's race on a track now, nil when it has none.
@@ -71,6 +88,7 @@ func (f *Fleet) RunInfo(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-f.kick:
 		}
 		sts, err := f.st.Stations()
 		if err != nil {
@@ -126,6 +144,12 @@ func (f *Fleet) RunInfo(ctx context.Context) {
 				in.Car = &infoCar{Name: d.Name, No: cs.Car, Online: on}
 				if f.race != nil && cs.Car > 0 {
 					in.Race = f.race(s.Track, cs.Car)
+					if r := in.Race; r != nil && r.GreenMs > 0 {
+						// taken as late as possible: the P4 counts from when it arrives
+						if r.GoInMs = r.GreenMs - time.Now().UnixMilli(); r.GoInMs < 1 {
+							r.GoInMs = 1
+						}
+					}
 				}
 				break
 			}

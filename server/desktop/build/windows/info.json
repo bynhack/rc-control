@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "{{VERSION}}",
+		"product_version": "{{VERSION}}"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "{{VERSION}}",
+			"ProductVersion": "{{VERSION}}",
+			"CompanyName": "bynhack",
+			"FileDescription": "RC 场馆管理",
+			"LegalCopyright": "",
+			"ProductName": "RC 场馆管理",
+			"Comments": "RC 场馆的计时、场次和车队管理"
+		}
+	}
+}

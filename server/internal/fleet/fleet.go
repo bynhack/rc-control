@@ -1,5 +1,4 @@
-// Package fleet keeps track of the venue's devices (cars now; wheels and
-// arches later) and the driver stations, and pairs a car to a station.
+// Package fleet keeps track of the venue's devices (cars, P4 wheels, arches) and the driver stations, and pairs a car to a station.
 //
 // Devices log in to the broker as their own id (the eFuse MAC) with the
 // password given to them when they were provisioned over USB. Topics:
@@ -8,6 +7,7 @@
 //	rc/dev/{id}/state   device -> server   1 Hz: battery, link, settings
 //	rc/dev/{id}/event   device -> server   command progress: {ack, ok, done, msg}
 //	rc/dev/{id}/cmd     server -> device   {id, cmd, ...}
+//	rc/arch/{id}/pass   arch -> server     a crossing (package arch)
 //
 // Pairing: every station's transmitter keeps its own binding phrase. To give a
 // car to a station, the server sends the car the station's UID; the car joins
@@ -93,6 +93,8 @@ type Cmd struct {
 	ID      string `json:"id"`
 	Cmd     string `json:"cmd"`
 	Station int    `json:"station,omitempty"` // pair
+	Build   string `json:"build,omitempty"`   // ota: the image's build id
+	Version string `json:"version,omitempty"` // ota
 	State   string `json:"state"`             // sent | working | ok | failed
 	Msg     string `json:"msg"`
 	SentMs  int64  `json:"sent_ms"`
@@ -107,6 +109,10 @@ type live struct {
 	state   json.RawMessage
 	stateAt time.Time
 	cmd     *Cmd
+	scan    json.RawMessage // the WiFi networks a car heard, and when it said so
+	scanAt  time.Time
+	drops   [2]int // the WiFi and server drops it last counted (logLink)
+	dropsOK bool
 }
 
 // Publisher sends a message to a device (the broker's inline client).
@@ -120,15 +126,19 @@ type Fleet struct {
 	live     map[string]*live
 	seq      int
 	subs     map[chan struct{}]struct{}
-	jobs     map[int]*StationJob  // writing a station's transmitter
-	pend     map[string]*pending  // devices asking to join (enroll.go)
-	race     RaceFunc             // laps for a P4's info (info.go)
-	irMu     sync.Mutex           // assigning lap transponder codes (ir.go)
-	irPushed map[string]time.Time // when a car was last told its code
+	jobs     map[int]*StationJob        // writing a station's transmitter
+	pend     map[string]*pending        // devices asking to join (enroll.go)
+	race     RaceFunc                   // laps for a P4's info (info.go)
+	archTrk  func(id string, track int) // puts an arch on a track (arches.go)
+	irMu     sync.Mutex                 // assigning lap transponder codes (ir.go)
+	irPushed map[string]time.Time       // when a car was last told its code
+	fwDir    string                     // uploaded firmware images (firmware.go)
+	httpPort int                        // the web port devices fetch them from
+	kick     chan struct{}              // send the P4s their info now (info.go)
 }
 
 func New(st *store.Store, pub Publisher) *Fleet {
-	return &Fleet{st: st, pub: pub, live: map[string]*live{}, subs: map[chan struct{}]struct{}{}}
+	return &Fleet{st: st, pub: pub, live: map[string]*live{}, subs: map[chan struct{}]struct{}{}, kick: make(chan struct{}, 1)}
 }
 
 func (f *Fleet) get(id string) *live {
@@ -173,6 +183,9 @@ func (f *Fleet) Authenticate(user, pass string) bool {
 
 // MayPublish and MaySubscribe keep each device to its own topics.
 func MayPublish(user, topic string) bool {
+	if topic == "rc/arch/"+user+"/pass" { // counts only if the device is an arch on a track (venue.MapArch)
+		return true
+	}
 	return strings.HasPrefix(topic, "rc/dev/"+user+"/") && !strings.HasSuffix(topic, "/cmd") && !strings.HasSuffix(topic, "/info")
 }
 
@@ -213,12 +226,21 @@ func (f *Fleet) Disconnected(id string) {
 func (f *Fleet) Message(id, kind string, payload []byte) {
 	now := time.Now()
 	switch kind {
+	case "scan":
+		if !json.Valid(payload) || len(payload) > 4096 {
+			return
+		}
+		f.mu.Lock()
+		l := f.get(id)
+		l.scan, l.scanAt = append(json.RawMessage(nil), payload...), now
+		f.mu.Unlock()
 	case "hello":
 		if !json.Valid(payload) {
 			return
 		}
 		f.st.SetDeviceHello(id, string(payload))
 		f.st.SetDeviceSeen(id, now)
+		logHello(id, payload)
 		if d, err := f.st.Device(id); err == nil && d.Kind == "wheel" {
 			// a P4 whose station was deleted would be on no page: give it one again
 			if err := f.ensureStation(id, ""); err != nil {
@@ -226,6 +248,7 @@ func (f *Fleet) Message(id, kind string, payload []byte) {
 			}
 		}
 		f.mu.Lock()
+		f.otaHello(f.get(id), payload)
 		f.changed()
 		f.mu.Unlock()
 	case "state":
@@ -235,6 +258,7 @@ func (f *Fleet) Message(id, kind string, payload []byte) {
 		f.mu.Lock()
 		l := f.get(id)
 		l.state, l.stateAt = append(json.RawMessage(nil), payload...), now
+		f.logLink(id, l, payload)
 		f.changed()
 		f.mu.Unlock()
 		var cs struct {
@@ -332,7 +356,7 @@ func (f *Fleet) unanswered(id, cid, msg string) {
 	}
 }
 
-func long(cmd string) bool { return cmd == "pair" || cmd == "tx_uid" }
+func long(cmd string) bool { return cmd == "pair" || cmd == "tx_uid" || cmd == "ota" || cmd == "wifi" }
 
 // Set changes a car's settings: car number, speed limit.
 func (f *Fleet) Set(id string, car, limit *int) error {
@@ -380,6 +404,11 @@ func (f *Fleet) Provision(id, kind, name string) (string, error) {
 	if kind == "wheel" {
 		// a P4 is a driver station: link it to the first station without a P4, or make one
 		if err := f.ensureStation(id, name); err != nil {
+			return "", err
+		}
+	}
+	if kind == "arch" {
+		if err := f.placeArch(id); err != nil {
 			return "", err
 		}
 	}
@@ -547,4 +576,65 @@ func (f *Fleet) Snapshot() (*Snapshot, error) {
 		}
 	}
 	return snap, nil
+}
+
+// logHello puts a device's start in the log: a hello follows every reconnect,
+// so up_s tells a restart (small) from a dropped connection, and "crash" is
+// where the run before died (wheel firmware: diag.c).
+func logHello(id string, payload []byte) {
+	var h struct {
+		Kind       string `json:"kind"`
+		Build      string `json:"build"`
+		UpS        *int64 `json:"up_s"`
+		Reset      string `json:"reset"`
+		WifiDrops  *int   `json:"wifi_drops"`
+		WifiReason *int   `json:"wifi_reason"`
+		MqttDrops  *int   `json:"mqtt_drops"`
+		Crash      string `json:"crash"`
+	}
+	if json.Unmarshal(payload, &h) != nil {
+		return
+	}
+	a := []any{"id", id, "kind", h.Kind, "build", h.Build, "reset", h.Reset}
+	if h.UpS != nil {
+		a = append(a, "up_s", *h.UpS)
+	}
+	if h.WifiDrops != nil && h.WifiReason != nil && h.MqttDrops != nil {
+		a = append(a, "wifi_drops", *h.WifiDrops, "wifi_reason", *h.WifiReason, "mqtt_drops", *h.MqttDrops)
+	}
+	if h.Crash != "" {
+		slog.Warn("device crashed before this start", append(a, "crash", h.Crash)...)
+		return
+	}
+	slog.Info("device hello", a...)
+}
+
+// logLink logs a P4's link when it says it lost WiFi or the server once more:
+// why, how strong the signal is now, and how low its packet memory has been.
+// Callers hold f.mu.
+func (f *Fleet) logLink(id string, l *live, payload []byte) {
+	var s struct {
+		WifiDrops  *int `json:"wifi_drops"`
+		MqttDrops  *int `json:"mqtt_drops"`
+		WifiReason int  `json:"wifi_reason"`
+		WifiRSSI   int  `json:"wifi_rssi"`
+		WifiCh     int  `json:"wifi_ch"`
+		DMAMin     int  `json:"dma_min"`
+		UpS        int  `json:"up_s"`
+		Engine     bool `json:"engine"`
+	}
+	if json.Unmarshal(payload, &s) != nil || s.WifiDrops == nil || s.MqttDrops == nil {
+		return
+	}
+	d := [2]int{*s.WifiDrops, *s.MqttDrops}
+	if l.dropsOK && d == l.drops {
+		return
+	}
+	first := !l.dropsOK
+	l.drops, l.dropsOK = d, true
+	if first && d == [2]int{} {
+		return
+	}
+	slog.Info("device link", "id", id, "wifi_drops", d[0], "mqtt_drops", d[1], "wifi_reason", s.WifiReason,
+		"wifi_rssi", s.WifiRSSI, "wifi_ch", s.WifiCh, "dma_min", s.DMAMin, "up_s", s.UpS, "engine", s.Engine)
 }

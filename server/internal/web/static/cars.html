@@ -2,124 +2,296 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>车辆 · 车队管理</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>车辆 · 场馆管理</title>
 <link rel="stylesheet" href="/static/admin.css">
 <link rel="stylesheet" href="/static/fleet.css">
 </head>
 <body>
-<main class="fl">
-  <p class="intro">每台车的实时状态。<b>配对</b>：选驾驶台后按「配对」，车会把驾驶台的短语写进自己的接收机（车离线约 20 秒）。车现在连着在线的 P4 时约 25 秒完成；连不上任何遥控器时要等接收机约 60 秒后自己开 WiFi。</p>
-  <div class="cards" id="cars"></div>
-  <div class="err" id="err"></div>
+<main>
+  <div class="ph"><h1>车辆</h1></div>
+  <div class="tools">
+    <div class="seg" id="filter" role="group" aria-label="筛选"></div>
+    <input id="q" type="search" placeholder="搜索车名或设备编号" aria-label="搜索车名或设备编号">
+  </div>
+  <div class="panel" id="cars"><div class="empty">正在读取车辆…</div></div>
 </main>
+<dialog class="drawer" id="drawer" aria-labelledby="dname">
+  <div class="hd"><h2 id="dname"></h2><span id="dstat"></span><span class="sp"></span>
+    <button class="icon plain" id="dmore" aria-label="更多操作"></button><button class="icon plain" id="dclose" aria-label="关闭"></button></div>
+  <div id="dtop"></div>
+  <section>
+    <h3>配对驾驶台</h3>
+    <div class="inrow"><select id="pairTo" aria-label="驾驶台"></select><button class="primary" id="pair">配对</button></div>
+    <p class="under" id="pairNote"></p>
+  </section>
+  <section>
+    <h3>限速</h3>
+    <div class="inrow"><input type="range" id="limit" min="0" max="100" step="5" aria-label="限速百分比"><output id="limitV"></output><button id="limitSet">应用</button></div>
+  </section>
+  <div id="dend"></div>
+</dialog>
 <script src="/static/common.js"></script>
+<script src="/static/ui.js"></script>
 <script src="/static/fleet.js"></script>
 <script>
 'use strict';
-F.nav('cars');
+UI.shell('cars');
+const $ = UI.$, esc = UI.esc;
+let filter = 'all', openId = '';
 
-function carCard(d) {
-  const s = d.state || {};
-  const fresh = d.online && d.state && d.state_age_ms < 5000;
-  const busy = F.busy(d.cmd);
-  // battery
-  let batt;
-  if (!d.state) batt = '<div class="v">—</div>';
-  else if (s.usb_only) batt = '<div class="v">USB<small>没接电池</small></div>';
-  else {
-    const b = s.pct != null ? { pct: s.pct } : F.battery(s.vbat); // the car's own estimate (the P4 shows the same)
-    const cls = s.low ? 'bad' : b && b.pct < 25 ? 'warn' : '';
-    batt = `<div class="v num ${cls}">${s.vbat.toFixed(2)}<small>V${b ? ' · ' + b.pct + '%' : ''}${s.low ? ' · 低电断油' : ''}</small></div>${b ? F.bar(b.pct / 100, cls) : ''}`;
-  }
-  const link = !d.state ? '<div class="v">—</div>' : s.link
-    ? `<div class="v num ${s.lq < 70 ? 'warn' : ''}">${s.lq}%<small>${s.rssi} dBm</small></div>${F.bar(s.lq / 100, s.lq < 50 ? 'bad' : s.lq < 70 ? 'warn' : '')}`
-    : '<div class="v bad">无信号</div>' + F.bar(0);
-  const wifi = !d.state ? '<div class="v">—</div>'
-    : `<div class="v num">${s.wifi_rssi || '—'}<small>dBm</small></div>${F.bar(s.wifi_rssi ? (s.wifi_rssi + 90) / 50 : 0, s.wifi_rssi < -75 ? 'warn' : '')}`;
+// What staff need to know about a car, worst first: [class, text].
+function issues(d) {
+  const s = d.state, out = [];
+  if (!d.online || !s) return out;
+  if (d.state_age_ms >= 5000) return [['warn', '数据过时']];
+  const b = batt(d);
+  if (s.low) out.push(['bad', '电量过低，已断油']);
+  if (F.busy(d.cmd)) return out;
+  if (mismatch(d)) out.push(['bad', '要重新配对']);
+  if (!s.link) out.push(['warn', '没有遥控信号']);
+  else if (s.lq < 70) out.push(['warn', '遥控信号弱']);
+  if (!s.low && b && b.pct < 25) out.push(['warn', '该充电了']);
+  if (!s.imu) out.push(['warn', '陀螺仪没反应']);
+  return out;
+}
+const mismatch = d => !!(d.station && d.state && d.state.rx_uid && d.rx_station !== d.station);
 
-  // station
-  let st = d.rx_station ? `<b>${F.esc(F.station(d.rx_station).name)}</b>`
-    : s.rx_uid ? '<span class="muted">不属于任何驾驶台</span> <span class="uid num">' + s.rx_uid.join(',') + '</span>' : '<span class="muted">未知</span>';
-  if (d.station && s.rx_uid && d.rx_station !== d.station && !busy) {
-    st += `<div class="hint bad">还不是 ${F.esc(F.station(d.station) ? F.station(d.station).name : '#' + d.station)} 的短语：按「配对」改过来。` +
-      (s.link ? '' : '车没信号：先把车重新上电，接收机约 60 秒后才会开 WiFi。') + '</div>';
-  }
-  // laps
-  const r = d.race;
-  const laps = r ? `<div class="row2"><div class="k">${F.esc(r.session)}</div><div class="laps">
-      <div>名次<b class="num">${r.pos || '—'}<small class="muted"> / ${r.of}</small></b></div>
-      <div>圈数<b class="num">${r.laps}</b></div>
-      <div>上一圈<b class="num">${RC.lap(r.last_ms)}</b></div>
-      <div>最快<b class="num ${r.best_ms && r.best_ms === r.best_all_ms ? 'sb' : ''}">${RC.lap(r.best_ms)}</b></div></div></div>` : '';
-  const live = fresh ? `<div class="row2"><div class="k">实时</div><div class="live">
-      <span class="l">油门 <span class="num">${Math.round((s.throttle || 0) * 100)}%</span></span>${F.cbar(s.throttle)}
-      <span class="l">转向 <span class="num">${Math.round((s.steer || 0) * 100)}%</span></span>${F.cbar(s.steer)}
-      <span class="l">偏航 <span class="num">${s.yaw != null ? s.yaw + '°/s' : '—'}</span></span><span class="l">陀螺仪 ${s.imu ? '正常' : '<span class="hint bad">没有</span>'}</span>
-      <span class="l">遥控帧 <span class="num">${s.frames ?? '—'}</span></span><span class="l">坏帧 <span class="num">${s.bad_frames ?? '—'}</span></span>
-    </div></div>` : '';
-  const opts = F.snap.stations.map(x => `<option value="${x.id}" ${x.id === (d.station || d.rx_station) ? 'selected' : ''} ${x.uid ? '' : 'disabled'}>${F.esc(x.name)}${x.uid ? '' : '（没短语）'}</option>`).join('');
-  const rc = F.reconnecting(d);
-  return `<div class="dcard ${d.online || rc ? '' : 'off'}" data-id="${d.id}">
-    <div class="head"><span class="dot ${d.online ? 'on' : ''}"></span><h2>${F.esc(d.name || '未命名')}</h2>
-      <span class="sp"></span>
-      ${d.online ? (fresh ? F.pill('在线', 'ok') : F.pill('数据过时', 'work')) : rc ? F.pill('重连中', 'work') : F.pill('离线 · ' + F.ago(d.last_seen_ms))}</div>
-    <div class="sub2 num">${d.id}${d.ir ? ` · <span title="车的红外计圈码：服务器自动分配，不会重复${s.car != null && s.car !== d.ir ? '；车正在改过来' : ''}">计圈码 ${d.ir}${s.car != null && s.car !== d.ir ? '（改正中）' : ''}</span>` : ''}${d.hello && d.hello.fw ? ' · ' + F.esc(d.hello.fw) : ''}${fresh ? ' · 开机 ' + F.dur(s.up_s) : ''}${s.limit != null ? ' · 限速 ' + s.limit + '%' : ''}</div>
-    <div class="stats"><div class="stat"><div class="k">电池</div>${batt}</div><div class="stat"><div class="k">遥控信号</div>${link}</div><div class="stat"><div class="k">场馆 WiFi</div>${wifi}</div></div>
-    <div class="rows">
-      <div class="row2"><div class="k">配对到</div><div>${st}</div></div>
-      ${laps}${live}
-      ${d.cmd ? `<div class="row2"><div class="k">最近指令</div><div>${F.cmd(d.cmd)}</div></div>` : ''}
-    </div>
-    <div class="foot">
-      <label class="inline">限速<input type="number" min="0" max="100" data-f="limit" value="${fresh && s.limit != null ? s.limit : ''}" ${d.online ? '' : 'disabled'}>%</label>
-      <select data-f="station"><option value="">驾驶台…</option>${opts}</select>
-      <button class="sm primary" data-act="pair" ${d.online && !busy ? '' : 'disabled'}>配对</button>
-      <span class="sp"></span>
-      <button class="sm" data-act="rename">改名</button>
-      <button class="sm" data-act="reboot" ${d.online ? '' : 'disabled'}>重启</button>
-      <button class="sm danger" data-act="delete">删除</button>
-    </div></div>`;
+// The car's own estimate when it sends one (the P4 shows the same).
+function batt(d) {
+  const s = d.state;
+  if (!s || s.usb_only || s.vbat == null) return null;
+  const b = s.pct != null ? { pct: s.pct } : F.battery(s.vbat);
+  return b && { pct: b.pct, v: s.vbat, cls: s.low ? 'bad' : b.pct < 25 ? 'warn' : '' };
+}
+const lqCls = s => s.lq < 50 ? 'bad' : s.lq < 70 ? 'warn' : '';
+
+function status(d) {
+  const [cls, text] = F.presence(d);
+  if (d.online && F.busy(d.cmd)) return `<span class="stat t-warn">${UI.dot('warn')}正在配对</span>`;
+  const is = issues(d);
+  if (is.length) return `<span class="stat t-${is[0][0]}">${UI.dot(is[0][0])}${is[0][1]}${is.length > 1 ? `<span class="tag" title="${is.slice(1).map(x => x[1]).join('、')}">+${is.length - 1}</span>` : ''}</span>`;
+  return `<span class="stat">${UI.dot(cls)}${text}</span>`;
+}
+
+function row(d) {
+  const s = d.state || {}, on = d.online && d.state, b = on && batt(d), r = on && d.race, dash = '<span class="muted">—</span>';
+  const st = d.rx_station ? esc(F.station(d.rx_station).name) : d.station_name ? esc(d.station_name) : '<span class="muted">未配对</span>';
+  return `<tr class="row ${d.online || F.reconnecting(d) ? '' : 'off'}" data-key="${d.id}" data-id="${d.id}">
+    <td><button class="name">${esc(F.name(d))}</button></td>
+    <td>${status(d)}</td>
+    <td class="num">${!on ? dash : s.usb_only ? 'USB 供电' : b ? `<span class="lvl">${UI.meter(b.pct / 100, b.cls)}<b>${b.pct}%</b></span>` : dash}</td>
+    <td class="num w">${on && s.link ? `<span class="lvl">${UI.meter(s.lq / 100, lqCls(s))}<b>${s.lq}%</b></span>` : dash}</td>
+    <td class="w">${st}</td>
+    <td class="num w w2">${r ? `第 ${r.pos || '—'} 名，${r.laps} 圈` : dash}</td>
+    <td class="num w w2 r">${r && r.best_ms ? RC.lap(r.best_ms) : dash}</td>
+    <td class="num w r">${on && s.limit != null ? s.limit + '%' : dash}</td>
+    <td class="r">${UI.icon('chev', 'chev')}</td></tr>`;
 }
 
 function render(snap) {
-  const f = document.activeElement;
-  if (f && F.$('cars').contains(f) && (f.tagName === 'INPUT' || f.tagName === 'SELECT')) return; // someone is typing
-  const cars = snap.devices.filter(d => d.kind === 'car').sort((a, b) => (b.online - a.online) || F.name(a).localeCompare(F.name(b), 'zh'));
-  F.$('cars').innerHTML = cars.length ? cars.map(carCard).join('')
-    : '<div class="empty">还没有车。车第一次要用 <a href="/provision">USB 布建</a> 设好场馆 WiFi；之后删掉的车开机会出现在「发现」里。</div>';
+  const all = snap.devices.filter(d => d.kind === 'car').sort((a, b) => F.name(a).localeCompare(F.name(b), 'zh', { numeric: true }));
+  const here = d => d.online || F.reconnecting(d), sets = {
+    all: ['全部', all], on: ['在线', all.filter(here)], fix: ['需要处理', all.filter(d => issues(d).length)], off: ['离线', all.filter(d => !here(d))],
+  };
+  UI.morph($('filter'), Object.entries(sets).map(([k, [t, l]]) => `<button data-f="${k}" aria-pressed="${k === filter}">${t} <span>${l.length}</span></button>`).join(''));
+  const q = $('q').value.trim().toLowerCase();
+  const list = sets[filter][1].filter(d => !q || F.name(d).toLowerCase().includes(q) || d.id.includes(q));
+  const on = list.filter(here), off = list.filter(d => !here(d));
+  const group = (t, l) => l.length ? (filter === 'all' ? `<tr class="gh" data-key="g${t}"><td colspan="9">${t} ${l.length} 台</td></tr>` : '') + l.map(row).join('') : '';
+  UI.morph($('cars'), !all.length
+    ? '<div class="empty"><b>还没有车</b>车第一次要用 USB 设好场馆 WiFi，之后会自己出现在这里。<div class="btns"><a class="btn" href="/provision">用 USB 布建一台车</a></div></div>'
+    : !list.length ? `<div class="empty"><b>${q ? '没有符合的车' : filter === 'fix' ? '没有需要处理的车' : '这里没有车'}</b>${q ? '换个车名或编号再试。' : filter === 'fix' ? '在线的车都正常。' : filter === 'on' ? '车开机并连上场馆 WiFi 后会出现在这里。' : '所有车都在线。'}</div>`
+    : `<table class="list cars"><thead><tr><th>车</th><th>状态</th><th>电池</th><th class="w">遥控信号</th><th class="w">驾驶台</th><th class="w w2">本场</th><th class="w w2 r">最快圈</th><th class="w r">限速</th><th></th></tr></thead>
+       <tbody>${group('在线', on)}${group('离线', off)}</tbody></table>`);
+  if (openId) drawer();
 }
 
-F.$('cars').addEventListener('click', async e => {
-  const b = e.target.closest('button[data-act]');
-  if (!b) return;
-  const card = b.closest('.dcard'), id = card.dataset.id, d = F.device(id);
-  F.err('err');
-  try {
-    if (b.dataset.act === 'pair') {
-      const st = +card.querySelector('[data-f=station]').value;
-      if (!st) throw new Error('先选一个驾驶台');
-      await F.api('POST', `/api/devices/${id}/pair`, { station: st });
-    } else if (b.dataset.act === 'reboot') {
-      await F.api('POST', `/api/devices/${id}/reboot`);
-    } else if (b.dataset.act === 'rename') {
-      const name = prompt('车的名称', d.name || '');
-      if (name !== null) await F.api('PATCH', `/api/devices/${id}`, { name });
-    } else if (b.dataset.act === 'delete') {
-      if (confirm(`删除 ${F.name(d)}？它的登录会失效。车开着的话，会自己出现在「发现」里，重新添加就好。`))
-        await F.api('DELETE', `/api/devices/${id}`);
-    }
-  } catch (err) { F.err('err', err); }
-});
+// ---- one car ----
 
-F.$('cars').addEventListener('change', async e => {
-  const f = e.target.dataset.f;
-  if (f !== 'limit') return;
-  const id = e.target.closest('.dcard').dataset.id;
-  F.err('err');
-  try { await F.api('PATCH', `/api/devices/${id}`, { [f]: +e.target.value }); } catch (err) { F.err('err', err); }
-  e.target.blur();
-});
+function drawer() {
+  const d = F.device(openId);
+  if (!d) { $('drawer').close(); return; }
+  const s = d.state || {}, fresh = d.online && d.state && d.state_age_ms < 5000, b = batt(d), busy = F.busy(d.cmd);
+  $('dname').textContent = F.name(d);
+  const [cls, text] = F.presence(d);
+  UI.morph($('dstat'), UI.tag(text, cls));
+  const is = issues(d), r = d.race;
+  const why = {
+    '要重新配对': `接收机里还不是${esc(d.station_name || '所选驾驶台')}的短语，按下面的「配对」改过来。${s.link ? '' : '车现在没信号：请先把车重新上电。'}`,
+    '没有遥控信号': '没有遥控信号。请确认驾驶台的 P4 开着，并且选了这台车。',
+    '电量过低，已断油': '电量过低，车已自动断油。请换电池。', '该充电了': '电量低于 25%，这场结束后该充电了。',
+    '遥控信号弱': '遥控信号弱，请检查车上的天线。', '陀螺仪没反应': '陀螺仪没反应，漂移辅助不起作用。', '数据过时': '车连着，但几秒没有回报数据了。',
+  };
+  UI.morph($('dtop'), `
+    ${is.length || d.cmd ? `<section>${is.map(([c, t]) => `<div class="note ${c}">${why[t]}</div>`).join('')}${d.cmd ? `<div ${is.length ? 'style="margin-top:14px"' : ''}>${F.cmd(d.cmd)}</div>` : ''}</section>` : ''}
+    ${d.state ? `<section class="${d.online ? '' : 'stale'}">${d.online ? '' : `<h3>最后一次回报（${F.ago(d.last_seen_ms)}）</h3>`}<div class="big3 num">
+      <div><div class="k">电池</div>${s.usb_only ? '<div class="v">USB</div><div class="s">没接电池</div>' : b ? `<div class="v ${b.cls && 't-' + b.cls}">${b.pct}%</div>${UI.meter(b.pct / 100, b.cls)}<div class="s">${b.v.toFixed(2)} V</div>` : '<div class="v">—</div>'}</div>
+      <div><div class="k">遥控信号</div>${s.link ? `<div class="v">${s.lq}%</div>${UI.meter(s.lq / 100, lqCls(s))}<div class="s">${F.dbm(s.rssi)}</div>` : `<div class="v t-warn">无信号</div>${UI.meter(0)}`}</div>
+      <div><div class="k">场馆 WiFi</div><div class="v">${s.wifi_rssi ? (s.wifi_rssi < -75 ? '弱' : s.wifi_rssi < -62 ? '一般' : '好') : '—'}</div>${UI.meter(s.wifi_rssi ? (s.wifi_rssi + 90) / 50 : 0, s.wifi_rssi < -75 ? 'warn' : '')}<div class="s">${F.dbm(s.wifi_rssi)}</div></div>
+    </div></section>` : ''}
+    ${r && d.online ? `<section><h3>本场：${esc(r.session)}</h3><div class="laps"><div>名次<b>${r.pos || '—'}/${r.of}</b></div><div>圈数<b>${r.laps}</b></div><div>上一圈<b>${RC.lap(r.last_ms)}</b></div><div>最快圈<b class="${r.best_ms && r.best_ms === r.best_all_ms ? 'sb' : ''}">${RC.lap(r.best_ms)}</b></div></div></section>` : ''}
+    ${fresh ? `<section><h3>实时操控</h3><div class="livebars num">
+      <div><span>油门<span>${Math.round((s.throttle || 0) * 100)}%</span></span>${F.cbar(s.throttle)}</div>
+      <div><span>转向<span>${Math.round((s.steer || 0) * 100)}%</span></span>${F.cbar(s.steer)}</div>
+    </div></section>` : ''}`);
+
+  // pairing and limit: the operator's own choice stays until it is sent
+  const sel = $('pairTo');
+  const opts = '<option value="">选择驾驶台</option>' + F.snap.stations.map(x => `<option value="${x.id}" ${x.uid ? '' : 'disabled'}>${esc(x.name)}${x.uid ? '' : '（还没设短语）'}</option>`).join('');
+  if (document.activeElement !== sel && sel._opts !== opts) { const v = sel.value; sel.innerHTML = opts; sel._opts = opts; sel.value = v; }
+  if (sel.dataset.for !== d.id) { sel.value = d.station || d.rx_station || ''; sel.dataset.for = d.id; }
+  $('pair').disabled = !d.online || busy;
+  $('pair').textContent = busy ? '配对中…' : '配对';
+  $('pairNote').textContent = !d.online ? '车上线后才能配对。'
+    : s.link ? '配对约需 25 秒，其间车会短暂离线，请先停车。' : '车现在没有信号，配对要等接收机约 60 秒后自己开 WiFi。';
+  const lim = $('limit');
+  if (lim.dataset.for !== d.id || (!lim.dataset.mine && document.activeElement !== lim)) {
+    if (lim.dataset.for !== d.id) delete lim.dataset.mine;
+    lim.dataset.for = d.id; lim.value = s.limit != null ? s.limit : 100;
+  }
+  lim.disabled = !d.online;
+  limitShow();
+
+  const h = d.hello || {};
+  UI.morph($('dend'), `<section><h3>设备信息</h3><dl class="kv num">
+    <dt>设备编号</dt><dd class="mono">${d.id}</dd>
+    <dt>计圈码</dt><dd>${d.ir || '—'}${s.car != null && d.ir && s.car !== d.ir ? '（车正在改过来）' : ''}</dd>
+    <dt>固件</dt><dd class="mono">${esc(h.fw || '—')}${h.build ? ' · ' + esc(h.build.slice(0, 8)) : ''}</dd>
+    ${h.hw ? `<dt>板型</dt><dd class="mono">${esc(h.hw)}</dd>` : ''}${h.built ? `<dt>编译时间</dt><dd>${esc(h.built)}</dd>` : ''}
+    ${fresh ? `<dt>已开机</dt><dd>${F.dur(s.up_s)}</dd><dt>偏航</dt><dd>${s.yaw != null ? s.yaw + '°/s' : '—'}</dd><dt>遥控帧</dt><dd>${s.frames ?? '—'}，坏帧 ${s.bad_frames ?? '—'}</dd>` : ''}
+    ${s.rx_uid ? `<dt>接收机 UID</dt><dd class="mono">${s.rx_uid.join(',')}${d.rx_station ? '' : '（不属于任何驾驶台）'}</dd>` : ''}
+  </dl></section>`);
+}
+
+function limitShow() {
+  const d = F.device(openId), v = +$('limit').value;
+  $('limitV').textContent = d && d.state ? v + '%' : '—';
+  $('limitSet').disabled = !d || !d.online || !d.state || v === d.state.limit;
+}
+
+function show(id) {
+  openId = id;
+  delete $('pairTo').dataset.for; delete $('limit').dataset.for;
+  drawer();
+  $('drawer').showModal();
+  $('drawer').scrollTop = 0;
+}
+$('dclose').innerHTML = UI.icon('close');
+$('dmore').innerHTML = UI.icon('more');
+$('dclose').onclick = () => $('drawer').close();
+$('drawer').addEventListener('close', () => { openId = ''; });
+$('drawer').addEventListener('click', e => { if (e.target === $('drawer')) $('drawer').close(); });
+
+$('cars').addEventListener('click', e => { const r = e.target.closest('tr[data-id]'); if (r) show(r.dataset.id); });
+$('filter').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; F.snap && render(F.snap); } });
+$('q').addEventListener('input', () => F.snap && render(F.snap));
+
+$('pair').onclick = () => {
+  const st = +$('pairTo').value, id = openId;
+  if (!st) { UI.toast('请先选择一个驾驶台', true); $('pairTo').focus(); return; }
+  UI.run(() => RC.api('POST', `/api/devices/${id}/pair`, { station: st }));
+};
+$('limit').oninput = () => { $('limit').dataset.mine = 1; limitShow(); };
+$('limitSet').onclick = async () => {
+  const v = +$('limit').value;
+  await UI.run(() => RC.api('PATCH', `/api/devices/${openId}`, { limit: v }), `限速已改为 ${v}%`);
+  setTimeout(() => { delete $('limit').dataset.mine; }, 2500); // the car reports the new one within a second
+};
+$('dmore').onclick = e => {
+  const d = F.device(openId);
+  if (!d) return;
+  UI.menu(e.currentTarget, [
+    ['改名', () => UI.rename('车辆', d.name, name => RC.api('PATCH', `/api/devices/${d.id}`, { name }))],
+    ['升级固件', () => F.upgrade(d), { off: !d.online }],
+    ['更换 WiFi', () => wifi(d), { off: !d.online }],
+    ['重启', () => UI.ask({ title: `重启${F.name(d)}？`, body: '<p>重启时车会失去控制几秒，请先停车。</p>', ok: '重启', submit: () => RC.api('POST', `/api/devices/${d.id}/reboot`) }), { off: !d.online }],
+    null,
+    ['删除', () => UI.ask({ title: `删除${F.name(d)}？`, body: '<p>它会从车队移除，登录失效。车还开着的话，会出现在「发现设备」里，可以重新添加。</p>', ok: '删除', danger: true, submit: () => RC.api('DELETE', `/api/devices/${d.id}`) }), { danger: true }],
+  ]);
+};
+
+// Move a car to another WiFi, the way a phone does it: the car lists the networks it hears, pick one, type its
+// password. The car goes back to the WiFi it has if it can't reach the server on the new one.
+function wifi(d) {
+  const ver = (d.hello || {}).wifi_cmd || 0;
+  if (!ver) { UI.toast('这台车的固件还不支持无线更换 WiFi，先升级固件', true); return; }
+  const bars = r => { const n = r >= -55 ? 4 : r >= -67 ? 3 : r >= -78 ? 2 : 1; return `<span class="wbars" title="${r} dBm" aria-label="信号 ${n} 格，共 4 格">${[1, 2, 3, 4].map(k => `<i class="${k <= n ? 'on' : ''}" style="height:${3 + k * 3}px"></i>`).join('')}</span>`; };
+  let pick = null, alive = true; // pick: {ssid, lock} or {other: true}
+  UI.ask({
+    title: `更换${F.name(d)}的 WiFi`, ok: '连接',
+    body: `<style>
+        .wlist { border: 1px solid var(--line); border-radius: 8px; max-height: 264px; overflow: auto; }
+        .wlist button { display: flex; width: 100%; min-height: 40px; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); justify-content: flex-start; gap: 10px; font-weight: 500; background: none; text-align: left; }
+        .wlist button:last-child { border-bottom: 0; }
+        .wlist button:hover { background: var(--hover); }
+        .wlist button[aria-pressed=true] { background: var(--sunk); font-weight: 650; }
+        .wlist .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+        .wlist .tag { font-size: 12px; color: var(--dim); font-weight: 400; }
+        .wlist .none { padding: 14px; color: var(--dim); font-size: 13px; }
+        .wbars { display: inline-flex; align-items: flex-end; gap: 2px; height: 15px; }
+        .wbars i { width: 3px; background: var(--line-2); border-radius: 1px; }
+        .wbars i.on { background: var(--text); }
+        .whead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 13px; color: var(--dim); }
+      </style>
+      <div class="whead"><span data-note>车附近的 WiFi</span><button type="button" class="plain" data-rescan>重新扫描</button></div>
+      <div class="wlist" data-list><div class="none">正在让车扫描…</div></div>
+      <div class="flds" style="margin-top:14px">
+        <label class="fld" data-ssid hidden>WiFi 名称<input name="ssid" maxlength="32" autocomplete="off"></label>
+        <label class="fld" data-pass hidden>密码<input name="pass" type="password" maxlength="64" autocomplete="new-password"></label>
+      </div>
+      <p class="muted">车会试连 90 秒：在新 WiFi 上找到这台服务器才保存，连不上（比如密码打错）就自动回到现在的 WiFi。</p>`,
+    init: f => {
+      const list = f.querySelector('[data-list]'), note = f.querySelector('[data-note]');
+      const ssidF = f.querySelector('[data-ssid]'), passF = f.querySelector('[data-pass]');
+      let aps = [], cur = '';
+      const choose = p => {
+        pick = p;
+        ssidF.hidden = !p.other;
+        passF.hidden = !(p.other || p.lock);
+        f.elements.ssid.value = p.other ? '' : p.ssid;
+        f.elements.pass.value = '';
+        f.querySelector('.err').textContent = '';
+        draw();
+        if (p.other) f.elements.ssid.focus(); else if (p.lock) f.elements.pass.focus();
+      };
+      const draw = () => {
+        list.innerHTML = aps.map((a, i) => `<button type="button" data-i="${i}" aria-pressed="${!!pick && !pick.other && pick.ssid === a.ssid}">
+            ${bars(a.rssi)}<span class="nm">${esc(a.ssid)}</span>${a.ssid === cur ? '<span class="tag">现在连着</span>' : ''}<span class="tag">${a.lock ? '有密码' : '开放'}</span></button>`).join('')
+          + `<button type="button" data-other aria-pressed="${!!pick && !!pick.other}"><span class="nm">其他网络…</span><span class="tag">手动输入名称</span></button>`;
+        list.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => choose(aps[+b.dataset.i]); });
+        list.querySelector('[data-other]').onclick = () => choose({ other: true });
+      };
+      const scan = async () => {
+        if (ver < 2) { note.textContent = '这版固件不能扫描，请手动输入'; draw(); choose({ other: true }); return; }
+        note.textContent = '正在让车扫描…';
+        try {
+          await RC.api('POST', `/api/devices/${d.id}/scan`);
+          for (let n = 0; n < 16 && alive; n++) { // the car answers in 2-3 s
+            await new Promise(r => setTimeout(r, 500));
+            const r = await RC.api('GET', `/api/devices/${d.id}/scan`);
+            if (r.age_ms >= 0 && r.age_ms < 500 * (n + 2)) {
+              if (r.scan.error) throw new Error('车现在不能扫描（' + r.scan.error + '）');
+              aps = r.scan.aps || []; cur = r.scan.cur || '';
+              note.textContent = aps.length ? `车附近的 WiFi（${aps.length} 个）` : '车没有扫到 WiFi';
+              draw();
+              return;
+            }
+          }
+          throw new Error('车没有回应扫描');
+        } catch (x) { note.textContent = UI.zh(x) + '：可以重新扫描，或手动输入'; draw(); }
+      };
+      f.querySelector('[data-rescan]').onclick = scan;
+      f.closest('dialog').addEventListener('close', () => { alive = false; });
+      scan();
+    },
+    submit: f => {
+      const ssid = f.elements.ssid.value.trim();
+      if (!pick || !ssid) throw new Error('请先选一个 WiFi');
+      return RC.api('POST', `/api/devices/${d.id}/wifi`, { ssid, pass: f.elements.pass.value });
+    },
+  });
+}
 
 F.follow(render);
 </script>

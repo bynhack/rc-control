@@ -24,6 +24,7 @@ type Line struct {
 	SpanMs int64  `json:"span_ms"`
 	BootID string `json:"boot_id"`
 	Seq    int64  `json:"seq"`
+	SentMs *int64 `json:"sent_ms"` // over MQTT: the arch's clock when it sent this, which may be long after t_ms
 }
 
 func IsCrossing(ev string) bool {
@@ -49,6 +50,12 @@ type Source struct {
 	cand    string
 	candOff int64
 	candT   int64
+
+	// The last saved crossing's boot and number: one sent again after a
+	// server restart is dropped.
+	resBoot string
+	resSeq  int64
+	resOff  int64
 }
 
 // ResumeSlack is how far the clock offset may move across a reconnect and
@@ -71,10 +78,11 @@ func (s *Source) NewBoot(id string) {
 
 // Resume offers the arch's last known crossing (from the database) as the
 // boot to carry on with, if the clock fits.
-func (s *Source) Resume(boot string, t int64, wall time.Time) {
+func (s *Source) Resume(boot string, seq, t int64, wall time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cand, s.candT, s.candOff = boot, t, wall.UnixMilli()-t
+	s.resBoot, s.resSeq, s.resOff = boot, seq, s.candOff
 }
 
 func (s *Source) newBootLocked(id string) {
@@ -87,6 +95,9 @@ func (s *Source) newBootLocked(id string) {
 		id = fmt.Sprintf("%s-%d-%d", s.ID, time.Now().UnixMilli(), s.boots)
 	}
 	s.boot, s.haveOff, s.lastSeq = id, false, 0
+	if id == s.resBoot {
+		s.lastSeq, s.offset, s.haveOff = s.resSeq, s.resOff, true // the same clock as before the restart
+	}
 }
 
 // Handle reads one line received at recv. It returns a pass for a crossing,
@@ -129,7 +140,13 @@ func (s *Source) Handle(raw []byte, recv time.Time) (timing.Pass, bool) {
 	s.lastT = t
 	// The line can only arrive after the crossing, so the smallest
 	// (arrival - arch time) seen is the best estimate of the clock offset.
-	off := recv.UnixMilli() - t
+	// A crossing held back while the arch was offline carries the time it was
+	// sent, so it still lands at the right moment.
+	ref := t
+	if l.SentMs != nil {
+		ref = *l.SentMs
+	}
+	off := recv.UnixMilli() - ref
 	if !s.haveOff || off < s.offset {
 		s.offset, s.haveOff = off, true
 	}

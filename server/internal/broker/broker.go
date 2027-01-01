@@ -74,7 +74,7 @@ func (b *Broker) OnDevice(fn func(id, kind string, payload []byte)) error {
 		}
 		fn(parts[2], parts[3], pk.Payload)
 	}
-	for i, k := range []string{"hello", "state", "event", "req"} {
+	for i, k := range []string{"hello", "state", "event", "req", "scan"} {
 		if err := b.srv.Subscribe("rc/dev/+/"+k, 10+i, h); err != nil {
 			return err
 		}

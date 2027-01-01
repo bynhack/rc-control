@@ -2,61 +2,58 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>发现 · 车队管理</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>发现设备 · 场馆管理</title>
 <link rel="stylesheet" href="/static/admin.css">
 <link rel="stylesheet" href="/static/fleet.css">
 </head>
 <body>
-<main class="fl">
-  <p class="intro">在场馆 WiFi 上、还不在车队里的车和 P4，会自己找到服务器，出现在这里。
-    <b>P4</b>：核对卡片上的代码和 P4 屏幕上的一样再添加。<b>车</b>：认设备 id（车上 USB 口旁的 MAC，或用 USB 布建时页面显示的 id）。
-    从没设过 WiFi 的车，要先用 <a href="/provision">USB 布建</a> 一次；P4 在触屏上设 WiFi 就好。</p>
-  <div class="cards" id="list"></div>
-  <div class="err" id="err"></div>
+<main>
+  <div class="ph"><h1>发现设备</h1></div>
+  <div class="panel" id="list"><div class="empty">正在寻找设备…</div></div>
+  <div class="sh"><h2>没看到要加的设备？</h2></div>
+  <div class="help3">
+    <div><h3>P4 驾驶台</h3><p>在 P4 的触屏上设好场馆 WiFi，几秒后它会出现在上面。核对代码一致再添加。</p></div>
+    <div><h3>新的车和拱门</h3><p>它们没有屏幕，第一次要用 <a href="/provision">USB 布建</a> 设好场馆 WiFi。</p></div>
+    <div><h3>删除过的设备</h3><p>只要还开着，并连着场馆 WiFi，就会自己回到这里，直接添加就好。</p></div>
+  </div>
 </main>
 <script src="/static/common.js"></script>
+<script src="/static/ui.js"></script>
 <script src="/static/fleet.js"></script>
 <script>
 'use strict';
-F.nav('discover');
+UI.shell('discover');
 
-function card(p) {
-  const car = p.kind === 'car';
-  const title = car ? '车' : 'P4 驾驶台';
-  return `<div class="dcard" data-id="${p.id}">
-    <div class="head"><span class="dot on"></span><h2>${title}</h2>
-      <span class="sp"></span>${p.known ? F.pill('曾在车队里', 'work') : F.pill('新设备')}</div>
-    <div class="sub2 num">${p.id} · ${F.esc(p.fw)} · ${F.esc(p.ip)} · ${F.ago(p.at_ms)}发现</div>
-    <div class="rows">
-      ${car ? '' : `<div class="row2"><div class="k">屏幕上的代码</div><div class="code num">${F.esc(p.code)}</div></div>`}
-      ${p.known ? '<div class="row2"><div class="k">说明</div><div class="hint">这台以前加过，后来被删掉或登录失效了。添加后会给它新的登录。</div></div>' : ''}
-    </div>
-    <div class="foot">
-      ${p.accepted ? F.pill('已添加，等它连上', 'work') : `<label class="inline">名称<input data-f="name" placeholder="${car ? '给车起个名字' : '自动'}" style="width:140px"></label>
-        <span class="sp"></span><button class="sm primary" data-act="accept">添加</button><button class="sm" data-act="reject">忽略</button>`}
-    </div></div>`;
+function item(p) {
+  const p4 = p.kind === 'wheel', title = { car: '车', arch: '拱门' }[p.kind] || 'P4 驾驶台';
+  const old = F.device(p.id);
+  return `<div class="join" data-key="${p.id}-${p.code}" data-id="${p.id}">
+    ${UI.icon({ car: 'car', arch: 'flag' }[p.kind] || 'wheel')}
+    <div><h2>${title}${p.known && !p.accepted ? UI.tag('曾在车队里' + (old && old.name ? '：' + UI.esc(old.name) : '')) : ''}</h2>
+      ${p4 ? `<div class="code" aria-label="代码 ${UI.esc(p.code)}">${UI.esc(p.code)}</div><div class="muted">要和 P4 屏幕上的代码一样</div>`
+        : '<div class="muted">请核对设备编号：车的编号印在 USB 口旁</div>'}
+      <div class="muted num"><span class="mono">${p.id}</span>，${UI.esc(p.ip)}，${F.ago(p.at_ms)}发现</div></div>
+    ${p.accepted ? UI.tag('已添加，等它连上', 'warn') : `<form data-keep><input name="name" placeholder="${p.known ? '名称（留空用原来的）' : p4 ? '名称（可留空）' : '起个名字'}" aria-label="名称" autocomplete="off">
+      <button class="primary">添加</button><button type="button" data-no>忽略</button></form>`}
+  </div>`;
 }
 
-function render(snap) {
-  const f = document.activeElement;
-  if (f && F.$('list').contains(f) && f.tagName === 'INPUT') return;
-  const list = (snap.pending || []).sort((a, b) => a.at_ms - b.at_ms);
-  F.$('list').innerHTML = list.length ? list.map(card).join('') : '<div class="empty">现在没有等待加入的设备</div>';
-}
-
-F.$('list').addEventListener('click', async e => {
-  const b = e.target.closest('button[data-act]');
-  if (!b) return;
-  const c = b.closest('.dcard'), id = c.dataset.id;
-  F.err('err');
-  try {
-    if (b.dataset.act === 'accept') await F.api('POST', `/api/enroll/${id}/accept`, { name: c.querySelector('[data-f=name]').value });
-    else await F.api('DELETE', `/api/enroll/${id}`);
-  } catch (err) { F.err('err', err); }
+UI.$('list').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = e.target.closest('.join').dataset.id, b = e.target.querySelector('.primary');
+  b.disabled = true;
+  if (!await UI.run(() => RC.api('POST', `/api/enroll/${id}/accept`, { name: e.target.elements.name.value }), '已添加，等设备连上')) b.disabled = false;
+});
+UI.$('list').addEventListener('click', e => {
+  const b = e.target.closest('[data-no]');
+  if (b) UI.run(() => RC.api('DELETE', `/api/enroll/${b.closest('.join').dataset.id}`), '已忽略。设备还开着的话，会再次出现');
 });
 
-F.follow(render);
+F.follow(snap => {
+  const list = (snap.pending || []).sort((a, b) => a.at_ms - b.at_ms || a.id.localeCompare(b.id));
+  UI.morph(UI.$('list'), list.length ? list.map(item).join('') : '<div class="empty"><b>没有等待加入的设备</b>连上场馆 WiFi 的新设备会自动出现在这里。</div>');
+});
 </script>
 </body>
 </html>

@@ -41,6 +41,7 @@ type Venue struct {
 	archMap map[string]int // arch id -> track
 	sources map[string]*arch.Source
 	unknown map[string]time.Time // arches seen without a track
+	onFlag  func()               // a session changed state (OnFlag)
 }
 
 func New(st *store.Store, now func() time.Time) (*Venue, error) {
@@ -76,6 +77,13 @@ func (v *Venue) restore(tr *track) error {
 		return err
 	}
 	tr.rec, tr.sess = rec, sess
+	if rec.State == timing.Countdown {
+		// the lights went out with the server: staff start it again
+		rec.State = timing.Scheduled
+		if err := v.st.UpdateSession(rec); err != nil {
+			return err
+		}
+	}
 	if rec.State == timing.Running || rec.State == timing.Checkered {
 		sess.Tick(v.now())
 		v.syncRecord(tr)
@@ -90,7 +98,7 @@ func (v *Venue) restore(tr *track) error {
 // rebuild replays a session from its saved passes.
 func (v *Venue) rebuild(rec *store.Session) (*timing.Session, error) {
 	sess := timing.New(rec.Config(), rec.Entries)
-	if rec.State == timing.Scheduled || rec.Started.IsZero() {
+	if rec.State == timing.Scheduled || rec.State == timing.Countdown || rec.Started.IsZero() {
 		return sess, nil
 	}
 	sess.Start(rec.Started)
@@ -157,6 +165,13 @@ func (v *Venue) MapArch(archID string, trackID int) error {
 	return nil
 }
 
+// UnmapArch takes an arch off its track (its device was deleted).
+func (v *Venue) UnmapArch(archID string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	delete(v.archMap, archID)
+}
+
 // Source is the arch's line reader, made on first use.
 func (v *Venue) Source(archID string) *arch.Source {
 	v.mu.Lock()
@@ -165,7 +180,7 @@ func (v *Venue) Source(archID string) *arch.Source {
 	if !ok {
 		s = arch.NewSource(archID)
 		if last, err := v.st.LastArchPass(archID); err == nil && last != nil {
-			s.Resume(last.Boot, last.TMs, last.Wall)
+			s.Resume(last.Boot, last.Seq, last.TMs, last.Wall)
 		}
 		v.sources[archID] = s
 	}
@@ -231,6 +246,7 @@ func (v *Venue) Tick() {
 		tr.sess.Tick(now)
 		if v.syncRecord(tr) {
 			v.broadcast(tr)
+			v.flagged()
 		}
 	}
 }
@@ -243,7 +259,12 @@ type NewSession struct {
 	Open      bool           `json:"open"`
 	Entries   []timing.Entry `json:"entries"`
 	Start     bool           `json:"start"`
+	// CountdownS is how long the start lights run before the green flag, 0: none.
+	CountdownS int `json:"countdown_s"`
 }
+
+// MaxCountdownS keeps a typo from locking the cars for minutes.
+const MaxCountdownS = 30
 
 func (n NewSession) validate() error {
 	if !n.Kind.Valid() {
@@ -251,6 +272,9 @@ func (n NewSession) validate() error {
 	}
 	if n.DurationS < 0 || n.Laps < 0 {
 		return errors.New("duration and laps can't be negative")
+	}
+	if n.CountdownS < 0 || n.CountdownS > MaxCountdownS {
+		return fmt.Errorf("the start countdown is 0 to %d seconds", MaxCountdownS)
 	}
 	if n.Kind != timing.Race && n.Laps > 0 {
 		return errors.New("a lap limit is only for races")
@@ -285,7 +309,7 @@ func (v *Venue) CreateSession(trackID int, n NewSession) (*store.Session, error)
 	if !ok {
 		return nil, ErrNoTrack
 	}
-	if tr.rec != nil && (tr.rec.State == timing.Scheduled || tr.rec.State == timing.Running || tr.rec.State == timing.Checkered) {
+	if tr.rec != nil && (tr.rec.State == timing.Scheduled || tr.rec.State == timing.Countdown || tr.rec.State == timing.Running || tr.rec.State == timing.Checkered) {
 		return nil, ErrBusy
 	}
 	name := n.Name
@@ -294,7 +318,7 @@ func (v *Venue) CreateSession(trackID int, n NewSession) (*store.Session, error)
 	}
 	rec := &store.Session{
 		Track: trackID, Kind: n.Kind, Name: name, DurationMs: int64(n.DurationS) * 1000, Laps: n.Laps,
-		Open: n.Open, MinLapMs: tr.MinLapMs, Entries: n.Entries, State: timing.Scheduled, Created: v.now(),
+		Open: n.Open, MinLapMs: tr.MinLapMs, CountdownMs: int64(n.CountdownS) * 1000, Entries: n.Entries, State: timing.Scheduled, Created: v.now(),
 	}
 	if rec.Entries == nil {
 		rec.Entries = []timing.Entry{}
@@ -304,17 +328,45 @@ func (v *Venue) CreateSession(trackID int, n NewSession) (*store.Session, error)
 	}
 	tr.rec, tr.sess, tr.events = rec, timing.New(rec.Config(), rec.Entries), nil
 	if n.Start {
-		tr.sess.Start(v.now())
+		v.start(tr, v.now())
 		v.syncRecord(tr)
 	}
 	v.broadcast(tr)
+	v.flagged()
 	return rec, nil
+}
+
+// start gives the green flag, or starts the lights when the session has a
+// countdown.
+func (v *Venue) start(tr *track, now time.Time) {
+	if d := time.Duration(tr.rec.CountdownMs) * time.Millisecond; d > 0 {
+		tr.sess.Arm(now, d)
+		return
+	}
+	tr.sess.Start(now)
+}
+
+// OnFlag sets what to call when a session's state changes, so the P4s hear of
+// a start at once and not at their next second.
+func (v *Venue) OnFlag(fn func()) {
+	v.mu.Lock()
+	v.onFlag = fn
+	v.mu.Unlock()
+}
+
+// flagged tells OnFlag's listener. It runs on its own goroutine: the listener
+// may read the venue, which the caller has locked.
+func (v *Venue) flagged() {
+	if v.onFlag != nil {
+		go v.onFlag()
+	}
 }
 
 type Action string
 
 const (
 	Start   Action = "start"
+	Hold    Action = "hold" // stop the start countdown
 	Checker Action = "checker"
 	Finish  Action = "finish"
 	Abort   Action = "abort"
@@ -337,7 +389,12 @@ func (v *Venue) Control(sessionID int64, a Action) error {
 	before := tr.sess.State()
 	switch a {
 	case Start:
-		tr.sess.Start(now)
+		if before != timing.Scheduled {
+			return ErrState
+		}
+		v.start(tr, now)
+	case Hold:
+		tr.sess.Hold()
 	case Checker:
 		tr.sess.Checker(now)
 	case Finish:
@@ -352,6 +409,7 @@ func (v *Venue) Control(sessionID int64, a Action) error {
 	}
 	v.syncRecord(tr)
 	v.broadcast(tr)
+	v.flagged()
 	return nil
 }
 
@@ -359,6 +417,7 @@ func (v *Venue) Control(sessionID int64, a Action) error {
 
 type SessionView struct {
 	*store.Session
+	GreenMs     int64 `json:"green_ms"` // countdown: when the green flag is due
 	StartedMs   int64 `json:"started_ms"`
 	DeadlineMs  int64 `json:"deadline_ms"`
 	CheckeredMs int64 `json:"checkered_ms"`
@@ -383,7 +442,7 @@ func msOf(t time.Time) int64 {
 }
 
 func view(rec *store.Session, s *timing.Session) *SessionView {
-	return &SessionView{Session: rec, StartedMs: msOf(s.Started()), DeadlineMs: msOf(s.Deadline()),
+	return &SessionView{Session: rec, GreenMs: msOf(s.GreenAt()), StartedMs: msOf(s.Started()), DeadlineMs: msOf(s.Deadline()),
 		CheckeredMs: msOf(s.CheckeredAt()), FinishedMs: msOf(s.FinishedAt())}
 }
 

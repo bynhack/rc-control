@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS devices (
 	created_ms   INTEGER NOT NULL,
 	last_seen_ms INTEGER NOT NULL DEFAULT 0,
 	hello        TEXT NOT NULL DEFAULT '{}', -- the device's last hello message
-	ir           INTEGER NOT NULL DEFAULT 0  -- car: the code its IR lap transponder sends (1-15), given by the server
+	ir           INTEGER NOT NULL DEFAULT 0, -- car: the code its IR lap transponder sends (1-15), given by the server
+	track        INTEGER NOT NULL DEFAULT 0  -- arch: the track whose finish line it is on
 );
 CREATE TABLE IF NOT EXISTS stations (
 	id     INTEGER PRIMARY KEY,
@@ -40,7 +41,8 @@ type Device struct {
 	CreatedMs  int64  `json:"created_ms"`
 	LastSeenMs int64  `json:"last_seen_ms"`
 	Hello      string `json:"-"`
-	IR         int    `json:"ir"` // a car's lap transponder code, assigned by the server (fleet.assignIR)
+	Track      int    `json:"track,omitempty"` // an arch's track
+	IR         int    `json:"ir"`              // a car's lap transponder code, assigned by the server (fleet.assignIR)
 }
 
 type Station struct {
@@ -51,17 +53,19 @@ type Station struct {
 	Wheel  string `json:"wheel"`
 }
 
-const deviceCols = `id, kind, name, mqtt_pass, station, created_ms, last_seen_ms, hello, ir`
+const deviceCols = `id, kind, name, mqtt_pass, station, created_ms, last_seen_ms, hello, ir, track`
 
 // migrate adds columns that came after a database was made.
 func migrate(db *sql.DB) error {
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name = 'ir'`).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		if _, err := db.Exec(`ALTER TABLE devices ADD COLUMN ir INTEGER NOT NULL DEFAULT 0`); err != nil {
+	for _, c := range [][2]string{{"devices", "ir"}, {"devices", "track"}, {"sessions", "countdown_ms"}} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c[0], c[1]).Scan(&n); err != nil {
 			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE ` + c[0] + ` ADD COLUMN ` + c[1] + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -69,7 +73,7 @@ func migrate(db *sql.DB) error {
 
 func scanDevice(sc interface{ Scan(...any) error }) (*Device, error) {
 	var d Device
-	err := sc.Scan(&d.ID, &d.Kind, &d.Name, &d.MQTTPass, &d.Station, &d.CreatedMs, &d.LastSeenMs, &d.Hello, &d.IR)
+	err := sc.Scan(&d.ID, &d.Kind, &d.Name, &d.MQTTPass, &d.Station, &d.CreatedMs, &d.LastSeenMs, &d.Hello, &d.IR, &d.Track)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -116,6 +120,10 @@ func (s *Store) SetDeviceName(id, name string) error {
 
 func (s *Store) SetDeviceIR(id string, ir int) error {
 	return s.exec1(`UPDATE devices SET ir = ? WHERE id = ?`, ir, id)
+}
+
+func (s *Store) SetDeviceTrack(id string, track int) error {
+	return s.exec1(`UPDATE devices SET track = ? WHERE id = ?`, track, id)
 }
 
 func (s *Store) SetDeviceStation(id string, station int) error {

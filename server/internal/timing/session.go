@@ -29,6 +29,7 @@ type State string
 
 const (
 	Scheduled State = "scheduled"
+	Countdown State = "countdown" // the lights are on: the green flag comes at GreenAt
 	Running   State = "running"   // green flag
 	Checkered State = "checkered" // each car's next crossing finishes it
 	Finished  State = "finished"
@@ -104,6 +105,7 @@ type car struct {
 type Session struct {
 	cfg       Config
 	state     State
+	green     time.Time // Countdown: when the green flag is due
 	started   time.Time
 	checkered time.Time
 	finished  time.Time
@@ -133,6 +135,7 @@ func (s *Session) add(e Entry) *car {
 func (s *Session) Config() Config         { return s.cfg }
 func (s *Session) State() State           { return s.state }
 func (s *Session) Started() time.Time     { return s.started }
+func (s *Session) GreenAt() time.Time     { return s.green }
 func (s *Session) CheckeredAt() time.Time { return s.checkered }
 func (s *Session) FinishedAt() time.Time  { return s.finished }
 
@@ -151,9 +154,26 @@ func ms(t time.Time) time.Time { return t.Truncate(time.Millisecond) }
 // Start gives the green flag. Crossings before it don't count.
 func (s *Session) Start(at time.Time) {
 	at = ms(at)
-	if s.state == Scheduled {
+	if s.state == Scheduled || s.state == Countdown {
 		s.state = Running
 		s.started = at
+		s.green = time.Time{}
+	}
+}
+
+// Arm starts the countdown to the green flag: Tick gives it, d after at.
+func (s *Session) Arm(at time.Time, d time.Duration) {
+	if s.state == Scheduled {
+		s.state = Countdown
+		s.green = ms(at).Add(d)
+	}
+}
+
+// Hold stops the countdown: the session waits for a new start.
+func (s *Session) Hold() {
+	if s.state == Countdown {
+		s.state = Scheduled
+		s.green = time.Time{}
 	}
 }
 
@@ -181,6 +201,7 @@ func (s *Session) Abort(at time.Time) {
 	if s.state != Finished {
 		s.state = Aborted
 		s.finished = at
+		s.green = time.Time{}
 	}
 }
 
@@ -215,6 +236,9 @@ func (s *Session) Grace() time.Duration {
 // Tick moves the session on with the clock: the checkered flag when the time
 // runs out, and the end when the grace after it runs out.
 func (s *Session) Tick(now time.Time) {
+	if s.state == Countdown && !now.Before(s.green) {
+		s.Start(s.green)
+	}
 	if d := s.Deadline(); s.state == Running && !d.IsZero() && !now.Before(d) {
 		s.Checker(d)
 	}
@@ -226,7 +250,7 @@ func (s *Session) Tick(now time.Time) {
 // Apply counts one crossing.
 func (s *Session) Apply(p Pass) Event {
 	ev := Event{Kind: EvIgnored, Car: p.Car}
-	if s.state == Running || s.state == Checkered {
+	if s.state == Countdown || s.state == Running || s.state == Checkered {
 		s.Tick(p.Wall)
 	}
 	if s.state != Running && s.state != Checkered {

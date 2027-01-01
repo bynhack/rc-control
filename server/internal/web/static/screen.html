@@ -68,7 +68,7 @@ body { color: var(--text); font-family: var(--cjk); -webkit-font-smoothing: anti
 .flagbox .lamp { width: 18px; height: 18px; border-radius: 50%; background: currentColor; box-shadow: 0 0 18px currentColor; }
 .flagbox.running { border-color: var(--green); color: var(--green); }
 .flagbox.scheduled { border-color: var(--amber); color: var(--amber); }
-.flagbox.aborted { border-color: var(--red); color: #ff5a52; }
+.flagbox.aborted, .flagbox.countdown { border-color: var(--red); color: #ff5a52; }
 .flagbox.checkered { border-color: #fff; color: #fff; background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 28px 28px; }
 .flagbox.checkered > * { background: #000; padding: 2px 10px; }
 .flagbox.checkered .lamp { display: none; }
@@ -85,7 +85,18 @@ body { color: var(--text); font-family: var(--cjk); -webkit-font-smoothing: anti
 .flagbar { position: absolute; top: 118px; left: 0; right: 0; height: 8px; background: var(--faint); }
 .flagbar.running { background: var(--green); box-shadow: 0 0 24px rgba(31, 214, 95, 0.5); }
 .flagbar.scheduled { background: var(--amber); }
-.flagbar.aborted { background: var(--red); }
+.flagbar.aborted, .flagbar.countdown { background: var(--red); }
+/* the start lights, over the grid: one more lamp each fifth of the countdown, all out at the green flag */
+.lights { position: absolute; inset: 126px 0 0 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 28px;
+  background: rgba(5, 6, 10, 0.9); }
+.lights[hidden] { display: none; }
+.lights .lamps { display: flex; gap: 34px; padding: 30px 44px; border-radius: 30px; background: #0b0c11; border: 2px solid #23252e; }
+.lights .lamps i { width: 128px; height: 128px; border-radius: 50%; background: #1b1d25; box-shadow: inset 0 0 0 6px #101116; }
+.lights .lamps i.on { background: var(--red); box-shadow: 0 0 70px rgba(225, 6, 0, 0.85), inset 0 0 0 6px #7a0400; }
+.lights .num { font-size: 300px; line-height: 0.9; }
+.lights .lbl { font-size: 40px; font-weight: 900; color: var(--dim); }
+.lights.go .lamps i { background: var(--green); box-shadow: 0 0 70px rgba(31, 214, 95, 0.8); }
+.lights.go .num { color: var(--green); }
 .flagbar.checkered { background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 8px 8px; height: 16px; }
 
 /* ---- body areas ---- */
@@ -309,6 +320,12 @@ aside { display: flex; flex-direction: column; gap: 22px; min-height: 0; }
     </aside>
   </section>
 
+  <div class="lights" id="lights" hidden>
+    <div class="lamps" id="lamps"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="num n" id="lightsNum"></div>
+    <div class="lbl" id="lightsLbl"></div>
+  </div>
+
   <footer class="foot">
     <span class="legend"><span><i style="background:var(--purple)"></i>全场最快</span><span><i style="background:var(--green)"></i>个人最快</span><span><i style="background:var(--yellow)"></i>领先</span></span>
     <span class="sp"></span>
@@ -323,7 +340,7 @@ const trackId = Number(location.pathname.split('/').pop()) || 1;
 const $ = id => document.getElementById(id);
 const KIND_EN = { practice: 'Practice', qualifying: 'Qualifying', race: 'Race' };
 const FLAG = {
-  running: ['绿旗', 'Green flag'], checkered: ['方格旗', 'Chequered'], scheduled: ['等待发车', 'Standby'],
+  running: ['绿旗', 'Green flag'], checkered: ['方格旗', 'Chequered'], scheduled: ['等待发车', 'Standby'], countdown: ['准备发车', 'Lights'],
   finished: ['已结束', 'Final'], aborted: ['已中止', 'Abandoned'], idle: ['空闲', 'Idle'],
 };
 let snap = null;
@@ -354,7 +371,7 @@ function render() {
   $('flagEn').textContent = FLAG[state][1];
   $('flagbar').className = 'flagbar ' + state;
 
-  const view = !s || state === 'scheduled' ? 'pre' : (state === 'finished' || state === 'aborted') ? 'results' : 'live';
+  const view = !s || state === 'scheduled' || state === 'countdown' ? 'pre' : (state === 'finished' || state === 'aborted') ? 'results' : 'live';
   for (const v of ['pre', 'live', 'results']) $(v).hidden = v !== view;
   if (view === 'live') renderLive(s);
   if (view === 'results') renderResults(s);
@@ -589,6 +606,26 @@ function tick() {
   c.textContent = val;
 }
 setInterval(tick, 200);
+
+// The start lights. They go by the green flag's time and this page's clock, so
+// they change on time even when the server's next message is a moment late.
+const GO_SHOWN_MS = 1500;
+function lights() {
+  const box = $('lights'), s = snap && snap.session;
+  const now = s ? Date.now() + snap.clockSkew : 0;
+  const total = s ? s.countdown_ms : 0;
+  const left = s && s.state === 'countdown' ? s.green_ms - now : 0;
+  const go = !!s && total > 0 && ((s.state === 'countdown' && left <= 0) || (s.state === 'running' && now - s.started_ms < GO_SHOWN_MS));
+  const on = !!s && s.state === 'countdown' && left > 0;
+  box.hidden = !on && !go;
+  if (box.hidden) return;
+  box.classList.toggle('go', go);
+  const lit = go ? 5 : Math.min(5, Math.floor((total - left) / (total / 5)) + 1);
+  [...$('lamps').children].forEach((el, i) => el.classList.toggle('on', i < lit));
+  $('lightsNum').textContent = go ? 'GO' : Math.ceil(left / 1000);
+  $('lightsLbl').textContent = go ? '绿旗' : '准备发车';
+}
+setInterval(lights, 50);
 
 RC.follow(trackId, s => { snap = s; render(); }, ok => {
   const c = $('conn');

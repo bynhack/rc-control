@@ -86,7 +86,7 @@ func TestResumeAcrossReconnect(t *testing.T) {
 	}
 	// a server restart: the last pass comes from the database
 	r := NewSource("t1")
-	r.Resume(p3.Boot, p3.TMs, p3.Wall)
+	r.Resume(p3.Boot, p3.Seq, p3.TMs, p3.Wall)
 	if p, _ := r.Handle([]byte(`{"ev":"lap","car":1,"t_ms":8500}`), at(38000)); p.Boot != p3.Boot {
 		t.Fatal("restart did not resume the boot")
 	}
@@ -94,5 +94,23 @@ func TestResumeAcrossReconnect(t *testing.T) {
 	r.Handle([]byte(`{"ev":"boot"}`), at(40000))
 	if p, _ := r.Handle([]byte(`{"ev":"lap","car":1,"t_ms":16500}`), at(46000)); p.Boot == p3.Boot {
 		t.Fatal("boot line ignored")
+	}
+}
+
+// A crossing sent long after it happened (the arch was offline) lands at the
+// time it happened, and one sent twice across a server restart counts once.
+func TestLateAndRestart(t *testing.T) {
+	s := NewSource("a")
+	s.Resume("x", 7, 1000, time.UnixMilli(1_799_999_996_000)) // the arch booted at ...995_000
+	recv := time.UnixMilli(1_800_000_060_000)
+	if _, ok := s.Handle([]byte(`{"boot_id":"x","seq":7,"car":2,"t_ms":1000,"sent_ms":61000}`), recv); ok {
+		t.Fatal("crossing 7 counted twice")
+	}
+	p, ok := s.Handle([]byte(`{"boot_id":"x","seq":8,"car":2,"t_ms":5000,"sent_ms":6000}`), recv) // sent_ms is stale: MQTT itself sent it again
+	if !ok || p.Wall.UnixMilli() != 1_800_000_000_000 {
+		t.Fatalf("ok %v, wall %d", ok, p.Wall.UnixMilli())
+	}
+	if p, ok = s.Handle([]byte(`{"boot_id":"y","seq":1,"car":2,"t_ms":10,"sent_ms":60010}`), recv); !ok || p.Boot != "y" || p.Wall.UnixMilli() != 1_800_000_000_000 {
+		t.Fatalf("new boot: ok %v, %+v", ok, p)
 	}
 }

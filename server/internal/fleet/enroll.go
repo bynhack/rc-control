@@ -1,6 +1,6 @@
 package fleet
 
-// Enrollment: a P4 or a car joins the venue without USB (a car must have had
+// Enrollment: a P4, a car or an arch joins the venue without USB (a car or an arch must have had
 // the venue WiFi set once, over USB, since it has no screen). It finds the server on the
 // LAN (discover.go), then asks to join over HTTP with a random nonce, and
 // polls. The request shows on /fleet with a 4-digit code that the P4 also
@@ -65,8 +65,8 @@ func (f *Fleet) prunePending(now time.Time) {
 
 // Enroll handles a device's request (and its polls).
 func (f *Fleet) Enroll(id, kind, fw, nonce, ip string, carNo int) (*EnrollReply, error) {
-	if kind != "wheel" && kind != "car" {
-		return nil, errors.New("kind must be wheel or car")
+	if kind != "wheel" && kind != "car" && kind != "arch" {
+		return nil, errors.New("kind must be wheel, car or arch")
 	}
 	if len(nonce) < 16 || len(nonce) > 64 {
 		return nil, errors.New("bad nonce")

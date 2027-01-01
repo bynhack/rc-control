@@ -26,6 +26,7 @@ func TestTopics(t *testing.T) {
 		{true, "rc/dev/" + id + "/cmd", false},     // only the server sends commands
 		{true, "rc/dev/aaaaaaaaaaaa/state", false}, // not another device's topics
 		{true, "rc/arch/t1/pass", false},
+		{true, "rc/arch/" + id + "/pass", true}, // an arch's own crossings
 		{false, "rc/dev/" + id + "/cmd", true},
 		{false, "rc/dev/aaaaaaaaaaaa/cmd", false},
 		{false, "rc/dev/+/cmd", false},

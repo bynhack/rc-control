@@ -228,3 +228,43 @@ func TestPassInTheGreenFlagMillisecond(t *testing.T) {
 		t.Fatalf("crossing in the green flag's millisecond: %s", e.Kind)
 	}
 }
+
+func TestCountdown(t *testing.T) {
+	s := New(Config{Kind: Race, Laps: 3, MinLap: time.Second}, []Entry{{Car: 1}})
+	s.Arm(t0, 5*time.Second)
+	if s.State() != Countdown || !s.GreenAt().Equal(t0.Add(5*time.Second)) {
+		t.Fatalf("armed: %s, green %v", s.State(), s.GreenAt())
+	}
+	s.Tick(t0.Add(4999 * time.Millisecond))
+	if s.State() != Countdown {
+		t.Fatalf("green flag early: %s", s.State())
+	}
+	// a car that jumps the lights crosses before the green flag: not counted
+	if ev := s.Apply(Pass{Arch: "a", Boot: "b", Car: 1, TMs: 100, Wall: t0.Add(3 * time.Second)}); ev.Kind != EvIgnored {
+		t.Fatalf("crossing under the lights: %s", ev.Kind)
+	}
+	s.Tick(t0.Add(5200 * time.Millisecond)) // the tick comes late: the flag is still on time
+	if s.State() != Running || !s.Started().Equal(t0.Add(5*time.Second)) || !s.GreenAt().IsZero() {
+		t.Fatalf("after the lights: %s, started %v", s.State(), s.Started())
+	}
+	if ev := s.Apply(Pass{Arch: "a", Boot: "b", Car: 1, TMs: 6000, Wall: t0.Add(6 * time.Second)}); ev.Kind != EvStart {
+		t.Fatalf("first crossing after green: %s", ev.Kind)
+	}
+}
+
+func TestCountdownHoldAndAbort(t *testing.T) {
+	s := New(Config{Kind: Practice}, []Entry{{Car: 1}})
+	s.Arm(t0, 5*time.Second)
+	s.Hold()
+	s.Tick(t0.Add(time.Minute))
+	if s.State() != Scheduled || !s.GreenAt().IsZero() {
+		t.Fatalf("held: %s", s.State())
+	}
+	s.Hold() // not counting down: nothing
+	s.Arm(t0.Add(time.Minute), 3*time.Second)
+	s.Abort(t0.Add(61 * time.Second))
+	s.Tick(t0.Add(2 * time.Minute))
+	if s.State() != Aborted {
+		t.Fatalf("aborted under the lights: %s", s.State())
+	}
+}

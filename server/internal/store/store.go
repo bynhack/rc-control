@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 	created_ms   INTEGER NOT NULL,
 	started_ms   INTEGER NOT NULL DEFAULT 0,
 	checkered_ms INTEGER NOT NULL DEFAULT 0,
-	finished_ms  INTEGER NOT NULL DEFAULT 0
+	finished_ms  INTEGER NOT NULL DEFAULT 0,
+	countdown_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sessions_track ON sessions(track, id);
 CREATE TABLE IF NOT EXISTS laps (
@@ -197,6 +198,9 @@ type Session struct {
 	Laps       int            `json:"laps"`
 	Open       bool           `json:"open"`
 	MinLapMs   int64          `json:"min_lap_ms"`
+	// CountdownMs is how long the start lights run before the green flag; 0: the
+	// green flag comes at once.
+	CountdownMs int64         `json:"countdown_ms"`
 	Entries    []timing.Entry `json:"entries"`
 	State      timing.State   `json:"state"`
 	Created    time.Time      `json:"-"`
@@ -228,9 +232,9 @@ func fromMs(v int64) time.Time {
 
 func (s *Store) CreateSession(r *Session) error {
 	e, _ := json.Marshal(r.Entries)
-	res, err := s.db.Exec(`INSERT INTO sessions (track, kind, name, duration_ms, laps, open, min_lap_ms, entries, state, created_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Track, r.Kind, r.Name, r.DurationMs, r.Laps, r.Open, r.MinLapMs, string(e), r.State, ms(r.Created))
+	res, err := s.db.Exec(`INSERT INTO sessions (track, kind, name, duration_ms, laps, open, min_lap_ms, entries, state, created_ms, countdown_ms)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Track, r.Kind, r.Name, r.DurationMs, r.Laps, r.Open, r.MinLapMs, string(e), r.State, ms(r.Created), r.CountdownMs)
 	if err != nil {
 		return err
 	}
@@ -247,14 +251,14 @@ func (s *Store) UpdateSession(r *Session) error {
 	return err
 }
 
-const sessionCols = `id, track, kind, name, duration_ms, laps, open, min_lap_ms, entries, state, created_ms, started_ms, checkered_ms, finished_ms`
+const sessionCols = `id, track, kind, name, duration_ms, laps, open, min_lap_ms, entries, state, created_ms, started_ms, checkered_ms, finished_ms, countdown_ms`
 
 func scanSession(sc interface{ Scan(...any) error }) (*Session, error) {
 	var r Session
 	var entries string
 	var created, started, checkered, finished int64
 	if err := sc.Scan(&r.ID, &r.Track, &r.Kind, &r.Name, &r.DurationMs, &r.Laps, &r.Open, &r.MinLapMs,
-		&entries, &r.State, &created, &started, &checkered, &finished); err != nil {
+		&entries, &r.State, &created, &started, &checkered, &finished, &r.CountdownMs); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(entries), &r.Entries); err != nil {
